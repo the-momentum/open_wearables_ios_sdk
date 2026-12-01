@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* **Authorization failure reason**: `requestAuthorization(types:)` has a second form whose completion is `(Bool, HealthAuthorizationError?)`. It reports `.healthDataUnavailable` when the device has no HealthKit and `.requestFailed(underlying:)` with the error HealthKit returned. Until now both cases answered `false`, the HealthKit error was dropped, and nothing was logged. The failure is now also logged, in release builds too. The existing `(Bool)` form is unchanged.
 * **Sync attribution headers**: every `/sync` upload now carries `X-Open-Wearables-App-State` (`foreground` / `background`, read from `UIApplication` when the batch is built) and `X-Open-Wearables-Sync-Trigger` (what started the run: `healthkit_observer`, `bg_app_refresh`, `bg_processing`, `start`, `restore`, `resume`, `reset`, `foreground`, `unlock`, `network`). A 401 retry repeats the values of the attempt it replays. Open Wearables logs them as `app_state` and `sync_trigger` from the-momentum/open-wearables#1980; older servers ignore them.
 * **Percentages on a 0-100 scale**: every value sent with unit `"%"` is now on a 0-100 scale, the same as the Android SDK. `HKUnit.percent()` returns a 0-1 fraction, and until now only `oxygenSaturation` was scaled, so the payload was inconsistent: SpO2 went out as `97`, but `bodyFatPercentage` as `0.304`, both labelled `"%"`. `walkingAsymmetryPercentage`, `walkingDoubleSupportPercentage` and the workout `weatherHumidity` statistic were also sent as fractions.
 

@@ -1286,3 +1286,35 @@ internal struct SyncRequestContext {
 
     var appState: String { inBackground ? "background" : "foreground" }
 }
+
+// MARK: - Authorization failure
+
+/// Why a `requestAuthorization` call failed.
+///
+/// A user denying access is not a failure here: HealthKit does not tell an
+/// app which read types were allowed or denied.
+public enum HealthAuthorizationError: LocalizedError {
+    /// HealthKit is not available on this device.
+    case healthDataUnavailable
+    /// HealthKit rejected the request. `underlying` is the error it returned, if any.
+    case requestFailed(underlying: Error?)
+
+    internal static func from(
+        healthDataAvailable: Bool,
+        requestSucceeded: Bool,
+        requestError: Error?
+    ) -> HealthAuthorizationError? {
+        guard healthDataAvailable else { return .healthDataUnavailable }
+        guard !requestSucceeded else { return nil }
+        return .requestFailed(underlying: requestError)
+    }
+
+    public var errorDescription: String? {
+        switch self {
+        case .healthDataUnavailable:
+            return "HealthKit is not available on this device"
+        case .requestFailed(let underlying):
+            return underlying?.localizedDescription ?? "HealthKit rejected the authorization request"
+        }
+    }
+}
