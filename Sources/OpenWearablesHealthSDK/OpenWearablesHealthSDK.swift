@@ -536,14 +536,34 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     /// }
     /// ```
     public func requestAuthorization(types: [HealthDataType], completion: @escaping (Bool) -> Void) {
+        requestAuthorization(types: types) { ok, _ in
+            completion(ok)
+        }
+    }
+
+    /// Request HealthKit read authorization and learn why the request failed.
+    ///
+    /// `error` is set only when the request itself failed. HealthKit does not
+    /// tell an app which types the user allowed or denied, so a user who
+    /// denies everything still gets `true` and no error.
+    ///
+    /// ```swift
+    /// sdk.requestAuthorization(types: [.steps, .heartRate, .sleep]) { ok, error in
+    ///     if case .healthDataUnavailable = error {
+    ///         print("Apple Health is not available on this device")
+    ///     }
+    /// }
+    /// ```
+    public func requestAuthorization(
+        types: [HealthDataType],
+        completion: @escaping (Bool, HealthAuthorizationError?) -> Void
+    ) {
         self.trackedTypes = mapTypes(types)
         OpenWearablesHealthSdkKeychain.saveTrackedTypes(types.map { $0.rawValue })
         
         logMessage("Requesting auth for \(trackedTypes.count) types")
         
-        requestAuthorizationInternal { ok in
-            completion(ok)
-        }
+        requestAuthorizationInternal(completion: completion)
     }
     
     /// Request HealthKit read authorization using raw string identifiers.
@@ -704,18 +724,34 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
 
     // MARK: - Internal: Authorization
     
-    internal func requestAuthorizationInternal(completion: @escaping (Bool) -> Void) {
+    internal func requestAuthorizationInternal(completion: @escaping (Bool, HealthAuthorizationError?) -> Void) {
         guard HKHealthStore.isHealthDataAvailable() else {
-            DispatchQueue.main.async { completion(false) }
+            finishAuthorization(
+                HealthAuthorizationError.from(healthDataAvailable: false, requestSucceeded: false, requestError: nil),
+                completion: completion
+            )
             return
         }
         
         let readTypes = Set(typesForAuthorization())
         logMessage("Requesting read-only auth for \(readTypes.count) types")
         
-        healthStore.requestAuthorization(toShare: nil, read: readTypes) { ok, _ in
-            DispatchQueue.main.async { completion(ok) }
+        healthStore.requestAuthorization(toShare: nil, read: readTypes) { ok, error in
+            self.finishAuthorization(
+                HealthAuthorizationError.from(healthDataAvailable: true, requestSucceeded: ok, requestError: error),
+                completion: completion
+            )
         }
+    }
+
+    private func finishAuthorization(
+        _ failure: HealthAuthorizationError?,
+        completion: @escaping (Bool, HealthAuthorizationError?) -> Void
+    ) {
+        if let failure = failure {
+            logDiagnostic("HealthKit authorization failed: \(failure.localizedDescription)")
+        }
+        DispatchQueue.main.async { completion(failure == nil, failure) }
     }
     
     internal func getAuthCredential() -> String? {
