@@ -516,10 +516,11 @@ extension OpenWearablesHealthSDK {
 
     // MARK: - Units / helpers
 
-    /// Both temperature identifiers share a unit; `appleSleepingWristTemperature` is iOS 16+, so the
+    /// All temperature identifiers share a unit; `appleSleepingWristTemperature` is iOS 16+, so the
     /// match is by identifier rather than by a `case` in the switches below.
     private func _isTemperatureQuantityType(_ qt: HKQuantityType) -> Bool {
-        if qt.identifier == HKQuantityTypeIdentifier.bodyTemperature.rawValue {
+        if qt.identifier == HKQuantityTypeIdentifier.bodyTemperature.rawValue
+            || qt.identifier == HKQuantityTypeIdentifier.basalBodyTemperature.rawValue {
             return true
         }
         if #available(iOS 16.0, *) {
@@ -599,8 +600,7 @@ extension OpenWearablesHealthSDK {
         case HKObjectType.quantityType(forIdentifier: .bodyMass),
              HKObjectType.quantityType(forIdentifier: .height):
             return .meter()
-        case HKObjectType.quantityType(forIdentifier: .bodyTemperature),
-             HKObjectType.quantityType(forIdentifier: .basalBodyTemperature):
+        case HKObjectType.quantityType(forIdentifier: .bodyTemperature):
             return .degreeCelsius()
         case HKObjectType.quantityType(forIdentifier: .oxygenSaturation):
             return HKUnit.percent()
@@ -699,8 +699,7 @@ extension OpenWearablesHealthSDK {
             return (.gramUnit(with: .kilo), "kg")
         case HKObjectType.quantityType(forIdentifier: .waistCircumference):
             return (.meter(), "m")
-        case HKObjectType.quantityType(forIdentifier: .bodyTemperature),
-             HKObjectType.quantityType(forIdentifier: .basalBodyTemperature):
+        case HKObjectType.quantityType(forIdentifier: .bodyTemperature):
             return (.degreeCelsius(), "degC")
         case HKObjectType.quantityType(forIdentifier: .oxygenSaturation):
             return (HKUnit.percent(), "%")
