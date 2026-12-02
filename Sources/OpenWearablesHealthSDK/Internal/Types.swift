@@ -75,6 +75,10 @@ public enum HealthDataType: String, CaseIterable, Sendable {
     case pregnancy
     case pregnancyTestResult
     case lactation
+    case bleedingDuringPregnancy // iOS 18.0+
+    case bleedingAfterPregnancy // iOS 18.0+
+    case menopausalState // iOS 27.0+
+    case bleedingAfterMenopause // iOS 27.0+
     case basalBodyTemperature
     
     // Nutrition — HealthKit dietary quantity types (all 39)
@@ -275,6 +279,34 @@ public enum HealthDataType: String, CaseIterable, Sendable {
             return HKObjectType.categoryType(forIdentifier: .pregnancyTestResult)
         case .lactation:
             return HKObjectType.categoryType(forIdentifier: .lactation)
+        case .bleedingDuringPregnancy:
+            if #available(iOS 18.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .bleedingDuringPregnancy)
+            }
+            return nil
+        case .bleedingAfterPregnancy:
+            if #available(iOS 18.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .bleedingAfterPregnancy)
+            }
+            return nil
+        case .menopausalState:
+            // The identifier only exists in the iOS 27 SDK, so older Xcode versions
+            // compile this type out instead of failing the build.
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .menopausalState)
+            }
+            #endif
+            return nil
+        case .bleedingAfterMenopause:
+            // The identifier only exists in the iOS 27 SDK, so older Xcode versions
+            // compile this type out instead of failing the build.
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .bleedingAfterMenopause)
+            }
+            #endif
+            return nil
         case .basalBodyTemperature:
             return HKObjectType.quantityType(forIdentifier: .basalBodyTemperature)
         case .dietaryEnergyConsumed:

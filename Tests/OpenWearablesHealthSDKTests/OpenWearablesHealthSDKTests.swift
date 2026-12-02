@@ -141,6 +141,36 @@ final class OpenWearablesHealthSDKTests: XCTestCase {
                 HKCategoryTypeIdentifier.prolongedMenstrualPeriods.rawValue
             )
         }
+
+        if #available(iOS 18.0, *) {
+            XCTAssertEqual(
+                HealthDataType.bleedingDuringPregnancy.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.bleedingDuringPregnancy.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.bleedingAfterPregnancy.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.bleedingAfterPregnancy.rawValue
+            )
+        }
+
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            XCTAssertEqual(
+                HealthDataType.menopausalState.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.menopausalState.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.bleedingAfterMenopause.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.bleedingAfterMenopause.rawValue
+            )
+        } else {
+            XCTAssertNil(HealthDataType.menopausalState.toHKSampleType())
+            XCTAssertNil(HealthDataType.bleedingAfterMenopause.toHKSampleType())
+        }
+        #else
+        XCTAssertNil(HealthDataType.menopausalState.toHKSampleType())
+        XCTAssertNil(HealthDataType.bleedingAfterMenopause.toHKSampleType())
+        #endif
     }
 
     func testDietaryTypesMapToHealthKitQuantityIdentifiers() {
