@@ -93,6 +93,86 @@ final class OpenWearablesHealthSDKTests: XCTestCase {
         )
     }
 
+    func testWomensHealthTypesMapToHealthKit() {
+        XCTAssertEqual(
+            HealthDataType.basalBodyTemperature.toHKSampleType()?.identifier,
+            HKQuantityTypeIdentifier.basalBodyTemperature.rawValue
+        )
+        XCTAssertEqual(
+            HealthDataType.intermenstrualBleeding.toHKSampleType()?.identifier,
+            HKCategoryTypeIdentifier.intermenstrualBleeding.rawValue
+        )
+        XCTAssertEqual(
+            HealthDataType.progesteroneTestResult.toHKSampleType()?.identifier,
+            HKCategoryTypeIdentifier.progesteroneTestResult.rawValue
+        )
+        XCTAssertEqual(
+            HealthDataType.contraceptive.toHKSampleType()?.identifier,
+            HKCategoryTypeIdentifier.contraceptive.rawValue
+        )
+        XCTAssertEqual(
+            HealthDataType.pregnancy.toHKSampleType()?.identifier,
+            HKCategoryTypeIdentifier.pregnancy.rawValue
+        )
+        XCTAssertEqual(
+            HealthDataType.pregnancyTestResult.toHKSampleType()?.identifier,
+            HKCategoryTypeIdentifier.pregnancyTestResult.rawValue
+        )
+        XCTAssertEqual(
+            HealthDataType.lactation.toHKSampleType()?.identifier,
+            HKCategoryTypeIdentifier.lactation.rawValue
+        )
+
+        if #available(iOS 16.0, *) {
+            XCTAssertEqual(
+                HealthDataType.infrequentMenstrualCycles.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.infrequentMenstrualCycles.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.irregularMenstrualCycles.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.irregularMenstrualCycles.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.persistentIntermenstrualBleeding.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.persistentIntermenstrualBleeding.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.prolongedMenstrualPeriods.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.prolongedMenstrualPeriods.rawValue
+            )
+        }
+
+        if #available(iOS 18.0, *) {
+            XCTAssertEqual(
+                HealthDataType.bleedingDuringPregnancy.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.bleedingDuringPregnancy.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.bleedingAfterPregnancy.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.bleedingAfterPregnancy.rawValue
+            )
+        }
+
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            XCTAssertEqual(
+                HealthDataType.menopausalState.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.menopausalState.rawValue
+            )
+            XCTAssertEqual(
+                HealthDataType.bleedingAfterMenopause.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.bleedingAfterMenopause.rawValue
+            )
+        } else {
+            XCTAssertNil(HealthDataType.menopausalState.toHKSampleType())
+            XCTAssertNil(HealthDataType.bleedingAfterMenopause.toHKSampleType())
+        }
+        #else
+        XCTAssertNil(HealthDataType.menopausalState.toHKSampleType())
+        XCTAssertNil(HealthDataType.bleedingAfterMenopause.toHKSampleType())
+        #endif
+    }
+
     func testDietaryTypesMapToHealthKitQuantityIdentifiers() {
         let dietary = HealthDataType.allCases.filter { $0.rawValue.hasPrefix("dietary") }
         XCTAssertEqual(dietary.count, 39)

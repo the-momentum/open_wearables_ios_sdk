@@ -62,9 +62,24 @@ public enum HealthDataType: String, CaseIterable, Sendable {
     
     // Reproductive Health
     case menstrualFlow
+    case intermenstrualBleeding
+    case infrequentMenstrualCycles
+    case irregularMenstrualCycles
+    case persistentIntermenstrualBleeding
+    case prolongedMenstrualPeriods
     case cervicalMucusQuality
     case ovulationTestResult
+    case progesteroneTestResult
     case sexualActivity
+    case contraceptive
+    case pregnancy
+    case pregnancyTestResult
+    case lactation
+    case bleedingDuringPregnancy // iOS 18.0+
+    case bleedingAfterPregnancy // iOS 18.0+
+    case menopausalState // iOS 27.0+
+    case bleedingAfterMenopause // iOS 27.0+
+    case basalBodyTemperature
     
     // Nutrition — HealthKit dietary quantity types (all 39)
     case dietaryEnergyConsumed
@@ -226,12 +241,74 @@ public enum HealthDataType: String, CaseIterable, Sendable {
             return HKObjectType.categoryType(forIdentifier: .mindfulSession)
         case .menstrualFlow:
             return HKObjectType.categoryType(forIdentifier: .menstrualFlow)
+        case .intermenstrualBleeding:
+            return HKObjectType.categoryType(forIdentifier: .intermenstrualBleeding)
+        case .infrequentMenstrualCycles:
+            if #available(iOS 16.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .infrequentMenstrualCycles)
+            }
+            return nil
+        case .irregularMenstrualCycles:
+            if #available(iOS 16.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .irregularMenstrualCycles)
+            }
+            return nil
+        case .persistentIntermenstrualBleeding:
+            if #available(iOS 16.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .persistentIntermenstrualBleeding)
+            }
+            return nil
+        case .prolongedMenstrualPeriods:
+            if #available(iOS 16.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .prolongedMenstrualPeriods)
+            }
+            return nil
         case .cervicalMucusQuality:
             return HKObjectType.categoryType(forIdentifier: .cervicalMucusQuality)
         case .ovulationTestResult:
             return HKObjectType.categoryType(forIdentifier: .ovulationTestResult)
+        case .progesteroneTestResult:
+            return HKObjectType.categoryType(forIdentifier: .progesteroneTestResult)
         case .sexualActivity:
             return HKObjectType.categoryType(forIdentifier: .sexualActivity)
+        case .contraceptive:
+            return HKObjectType.categoryType(forIdentifier: .contraceptive)
+        case .pregnancy:
+            return HKObjectType.categoryType(forIdentifier: .pregnancy)
+        case .pregnancyTestResult:
+            return HKObjectType.categoryType(forIdentifier: .pregnancyTestResult)
+        case .lactation:
+            return HKObjectType.categoryType(forIdentifier: .lactation)
+        case .bleedingDuringPregnancy:
+            if #available(iOS 18.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .bleedingDuringPregnancy)
+            }
+            return nil
+        case .bleedingAfterPregnancy:
+            if #available(iOS 18.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .bleedingAfterPregnancy)
+            }
+            return nil
+        case .menopausalState:
+            // The identifier only exists in the iOS 27 SDK, so older Xcode versions
+            // compile this type out instead of failing the build.
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .menopausalState)
+            }
+            #endif
+            return nil
+        case .bleedingAfterMenopause:
+            // The identifier only exists in the iOS 27 SDK, so older Xcode versions
+            // compile this type out instead of failing the build.
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .bleedingAfterMenopause)
+            }
+            #endif
+            return nil
+        case .basalBodyTemperature:
+            return HKObjectType.quantityType(forIdentifier: .basalBodyTemperature)
         case .dietaryEnergyConsumed:
             return HKObjectType.quantityType(forIdentifier: .dietaryEnergyConsumed)
         case .dietaryCarbohydrates:
@@ -471,10 +548,11 @@ extension OpenWearablesHealthSDK {
 
     // MARK: - Units / helpers
 
-    /// Both temperature identifiers share a unit; `appleSleepingWristTemperature` is iOS 16+, so the
+    /// All temperature identifiers share a unit; `appleSleepingWristTemperature` is iOS 16+, so the
     /// match is by identifier rather than by a `case` in the switches below.
     private func _isTemperatureQuantityType(_ qt: HKQuantityType) -> Bool {
-        if qt.identifier == HKQuantityTypeIdentifier.bodyTemperature.rawValue {
+        if qt.identifier == HKQuantityTypeIdentifier.bodyTemperature.rawValue
+            || qt.identifier == HKQuantityTypeIdentifier.basalBodyTemperature.rawValue {
             return true
         }
         if #available(iOS 16.0, *) {
