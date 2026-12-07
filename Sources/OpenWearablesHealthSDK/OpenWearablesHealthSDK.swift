@@ -157,6 +157,7 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     internal var session: URLSession!
     internal var foregroundSession: URLSession!
     internal var trackedTypes: [HKSampleType] = []
+    private var didAutoRestoreSync = false
     internal var backgroundChunkSize: Int = 100
     internal var recordsPerChunk: Int = 2000
     
@@ -355,6 +356,13 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 self?.handleProcessing(task: task as! BGProcessingTask)
             }
         }
+
+        // iOS can launch the app in the background (HealthKit delivery, BGTask) and
+        // suspend it again before the host app reaches its own `configure` call, e.g.
+        // when that call lives in a JavaScript bundle. Without the tracked types the
+        // sync run finds nothing to query and ends at once.
+        restoreTrackedTypes()
+        autoRestoreSyncIfNeeded()
     }
     
     // MARK: - Public API: Background Completion Handler
@@ -390,10 +398,7 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         OpenWearablesHealthSdkKeychain.saveHost(host)
         OpenWearablesHealthSdkKeychain.saveCustomRefreshUrl(tokenRefreshURL)
         
-        if let storedTypes = OpenWearablesHealthSdkKeychain.getTrackedTypes() {
-            self.trackedTypes = mapTypesFromStrings(storedTypes)
-            logMessage("Restored \(trackedTypes.count) tracked types")
-        }
+        restoreTrackedTypes()
         
         if let tokenRefreshURL = OpenWearablesHealthSdkKeychain.getCustomRefreshUrl() {
             logMessage("Configured: host=\(host), tokenRefreshURL=\(tokenRefreshURL)")
@@ -401,12 +406,7 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
             logMessage("Configured: host=\(host)")
         }
         
-        if OpenWearablesHealthSdkKeychain.isSyncActive() && OpenWearablesHealthSdkKeychain.hasSession() && !trackedTypes.isEmpty {
-            logMessage("Auto-restoring background sync...")
-            DispatchQueue.main.async { [weak self] in
-                self?.autoRestoreSync()
-            }
-        }
+        autoRestoreSyncIfNeeded()
     }
     
     // MARK: - Public API: Authentication
@@ -675,11 +675,32 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     
     // MARK: - Internal: Auto Restore
     
+    internal func restoreTrackedTypes() {
+        guard let storedTypes = OpenWearablesHealthSdkKeychain.getTrackedTypes() else { return }
+        self.trackedTypes = mapTypesFromStrings(storedTypes)
+        logMessage("Restored \(trackedTypes.count) tracked types")
+    }
+    
+    /// Runs at most once per process: `init` restores on a cold launch, and the
+    /// `configure` call that follows must not register everything a second time.
+    private func autoRestoreSyncIfNeeded() {
+        guard !didAutoRestoreSync,
+              OpenWearablesHealthSdkKeychain.isSyncActive(),
+              OpenWearablesHealthSdkKeychain.hasSession(),
+              !trackedTypes.isEmpty else { return }
+        logMessage("Auto-restoring background sync...")
+        DispatchQueue.main.async { [weak self] in
+            self?.autoRestoreSync()
+        }
+    }
+    
     private func autoRestoreSync() {
+        guard !didAutoRestoreSync else { return }
         guard userId != nil, hasAuth else {
             logMessage("Cannot auto-restore: no session")
             return
         }
+        didAutoRestoreSync = true
         
         startBackgroundDelivery()
         startNetworkMonitoring()
