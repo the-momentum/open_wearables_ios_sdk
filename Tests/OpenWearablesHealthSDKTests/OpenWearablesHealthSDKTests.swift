@@ -203,6 +203,34 @@ final class OpenWearablesHealthSDKTests: XCTestCase {
         XCTAssertTrue(mapped.contains { $0.identifier == HKQuantityTypeIdentifier.dietaryProtein.rawValue })
     }
 
+    /// A process iOS launched in the background may be suspended before the host app
+    /// calls `configure`, so the persisted types have to be readable without it.
+    func testRestoreTrackedTypesReadsThePersistedTypes() {
+        let sdk = OpenWearablesHealthSDK.shared
+        let previousTracked = sdk.trackedTypes
+        let previousPersisted = OpenWearablesHealthSdkKeychain.getTrackedTypes()
+        defer {
+            sdk.trackedTypes = previousTracked
+            if let previousPersisted {
+                OpenWearablesHealthSdkKeychain.saveTrackedTypes(previousPersisted)
+            } else {
+                UserDefaults(suiteName: "com.openwearables.healthsdk.config")?.removeObject(forKey: "trackedTypes")
+            }
+        }
+
+        sdk.trackedTypes = []
+        OpenWearablesHealthSdkKeychain.saveTrackedTypes(
+            [HealthDataType.steps.rawValue, HealthDataType.heartRate.rawValue]
+        )
+
+        sdk.restoreTrackedTypes()
+
+        XCTAssertEqual(
+            Set(sdk.getQueryableTypes().map(\.identifier)),
+            [HKQuantityTypeIdentifier.stepCount.rawValue, HKQuantityTypeIdentifier.heartRate.rawValue]
+        )
+    }
+
     func testAuthorizationOmitsFoodCorrelationButSyncStillQueriesIt() {
         let sdk = OpenWearablesHealthSDK.shared
         let previous = sdk.trackedTypes
