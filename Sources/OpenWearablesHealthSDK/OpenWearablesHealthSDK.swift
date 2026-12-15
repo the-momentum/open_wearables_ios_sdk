@@ -648,6 +648,7 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     /// Reset all sync anchors - forces full re-export on next sync.
     public func resetAnchors() {
         resetAllAnchors()
+        defaults.set(true, forKey: forceFullKey())
         clearSyncSession()
         clearOutbox()
         logMessage("Anchors reset - will perform full sync on next sync")
@@ -846,21 +847,60 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
             logMessage("Escalating to full export (initial export not completed yet)")
         }
         
-        if let state = existingState, state.fullExport == effectiveFullExport {
+        let continuesSession = existingState.map { $0.fullExport == effectiveFullExport } ?? false
+        if let state = existingState, continuesSession {
             if state.hasProgress {
                 logMessage("Resuming sync (fullExport: \(effectiveFullExport), \(state.totalSentCount) already sent, \(state.completedTypes.count) types done)")
             } else {
                 logMessage("Continuing sync session (fullExport: \(effectiveFullExport), no progress yet)")
             }
+        } else if let state = existingState {
+            logMessage("Replacing session (fullExport: \(state.fullExport)) - starting streaming sync (fullExport: \(effectiveFullExport))")
         } else {
-            if let state = existingState {
-                logMessage("Replacing session (fullExport: \(state.fullExport)) - starting streaming sync (fullExport: \(effectiveFullExport))")
-            } else {
-                logMessage("Starting streaming sync (fullExport: \(effectiveFullExport), \(queryableTypes.count) types)")
-            }
-            _ = startNewSyncState(fullExport: effectiveFullExport, types: queryableTypes)
+            logMessage("Starting streaming sync (fullExport: \(effectiveFullExport), \(queryableTypes.count) types)")
         }
-        
+
+        if continuesSession {
+            runSession(
+                queryableTypes: queryableTypes, existingState: existingState, fullExport: effectiveFullExport,
+                endpoint: endpoint, isBackground: isBackground, trigger: trigger, generation: generation, completion: completion
+            )
+            return
+        }
+        // An export asked for with resetAnchors() re-sends everything.
+        guard effectiveFullExport, !defaults.bool(forKey: forceFullKey()) else {
+            _ = startNewSyncState(fullExport: effectiveFullExport, types: queryableTypes)
+            runSession(
+                queryableTypes: queryableTypes, existingState: existingState, fullExport: effectiveFullExport,
+                endpoint: endpoint, isBackground: isBackground, trigger: trigger, generation: generation, completion: completion
+            )
+            return
+        }
+        fetchRestoreWindows(types: queryableTypes) { [weak self] windows in
+            guard let self = self else { completion(); return }
+            if self.isSyncCancelled(generation: generation) {
+                self.finishSync(generation: generation)
+                completion()
+                return
+            }
+            _ = self.startNewSyncState(fullExport: true, types: queryableTypes, restoreWindows: windows)
+            self.runSession(
+                queryableTypes: queryableTypes, existingState: existingState, fullExport: true,
+                endpoint: endpoint, isBackground: isBackground, trigger: trigger, generation: generation, completion: completion
+            )
+        }
+    }
+
+    private func runSession(
+        queryableTypes: [HKSampleType],
+        existingState: SyncState?,
+        fullExport effectiveFullExport: Bool,
+        endpoint: URL,
+        isBackground: Bool,
+        trigger: SyncTrigger,
+        generation: Int,
+        completion: @escaping () -> Void
+    ) {
         let syncStartTime = Date()
         
         let startRoundRobin: () -> Void = { [weak self] in
@@ -928,6 +968,8 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         var olderThanCursors: [String: Date] = [:]
         var anchorCursors: [String: HKQueryAnchor] = [:]
         var completedTypes: Set<String> = []
+        /// Full export only: per type, the span the server already holds.
+        var restoreWindows: [String: RestoreWindow] = [:]
         /// Sync run this state belongs to, so late callbacks can tell whether they are stale.
         let generation: Int
         /// Whether the caller already knows it runs in the background (BG tasks do).
@@ -967,6 +1009,9 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         let resumeInfo = getResumeCursors()
         rrState.completedTypes = resumeInfo.completedTypes
         rrState.olderThanCursors = resumeInfo.olderThanCursors
+        if fullExport {
+            rrState.restoreWindows = loadSyncState()?.restoreWindows ?? [:]
+        }
         for (id, data) in resumeInfo.anchorDataCursors {
             if let anchor = try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data) {
                 rrState.anchorCursors[id] = anchor
@@ -1046,6 +1091,14 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 }
             }
             
+            // A page that only skipped what the server holds sends nothing: save its jump now.
+            for result in results where fullExport && !result.isDone && result.samples.isEmpty {
+                self.updateTypeProgress(
+                    typeIdentifier: result.type.identifier, sentInChunk: 0,
+                    isComplete: false, anchorData: nil, olderThan: result.nextOlderThan
+                )
+            }
+
             // Mark empty/done types (no data to send) as complete immediately
             let emptyDone = results.filter { $0.samples.isEmpty && $0.isDone }
             for result in emptyDone {
@@ -1382,7 +1435,10 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         
         if fullExport {
             let cursor = rrState.olderThanCursors[type.identifier]
-            fetchOneChunkNewestFirst(type: type, olderThan: cursor, chunkLimit: typeLimit, generation: rrState.generation) {
+            fetchOneChunkNewestFirst(
+                type: type, olderThan: cursor, held: rrState.restoreWindows[type.identifier],
+                chunkLimit: typeLimit, generation: rrState.generation
+            ) {
                 [weak self] success, samples, nextOlderThan, isDone in
                 guard let self = self else { completion(false, accumulated); return }
                 if !success { completion(false, accumulated); return }
@@ -1458,12 +1514,21 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     // MARK: - Fetch-Only Chunk Processors (no network)
     
     private func fetchOneChunkNewestFirst(
-        type: HKSampleType, olderThan: Date?, chunkLimit: Int, generation: Int,
+        type: HKSampleType, olderThan: Date?, held: RestoreWindow? = nil, chunkLimit: Int, generation: Int,
         completion: @escaping (_ success: Bool, _ samples: [HKSample], _ nextOlderThan: Date?, _ isDone: Bool) -> Void
     ) {
         if isSyncCancelled(generation: generation) { completion(false, [], nil, false); return }
-        
-        let startDate = syncStartDate()
+
+        var startDate = syncStartDate()
+        var resumeAt: Date? = nil
+        // Above the span the server already holds: stop at its top, then go on from its bottom.
+        if let held = held, olderThan.map({ $0 >= held.heldUntil }) ?? true {
+            let floor = startDate
+            startDate = max(held.heldUntil, floor ?? .distantPast)
+            if floor.map({ held.heldFrom > $0 }) ?? true {
+                resumeAt = held.heldFrom
+            }
+        }
         var predicate: NSPredicate? = nil
         if let olderThan = olderThan {
             predicate = HKQuery.predicateForSamples(withStart: startDate, end: olderThan, options: .strictEndDate)
@@ -1493,13 +1558,18 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 }
                 
                 let samples = samplesOrNil ?? []
+                let isLastChunk = samples.count < chunkLimit
+                if isLastChunk, let resumeAt = resumeAt, let startDate = startDate {
+                    self.logMessage("  \(self.shortTypeName(type.identifier)): \(samples.count) samples, on the server until \(startDate), going on from \(resumeAt)")
+                    completion(true, samples, resumeAt, false)
+                    return
+                }
                 if samples.isEmpty {
                     self.logMessage("  \(self.shortTypeName(type.identifier)): all data sent (newest first)")
                     completion(true, [], nil, true)
                     return
                 }
-                
-                let isLastChunk = samples.count < chunkLimit
+
                 let nextOlderThan = isLastChunk ? nil : samples.last!.endDate
                 self.logMessage("  \(self.shortTypeName(type.identifier)): \(samples.count) samples (newest first)")
                 completion(true, samples, nextOlderThan, isLastChunk)

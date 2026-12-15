@@ -17,6 +17,11 @@ extension OpenWearablesHealthSDK {
         "fullDone.\(userKey())"
     }
 
+    /// Set by `resetAnchors()`: the next full export re-sends everything, skipping nothing the server holds.
+    internal func forceFullKey() -> String {
+        "forceFull.\(userKey())"
+    }
+
     internal func anchorKey(typeIdentifier: String, userKey: String) -> String {
         return "anchor.\(userKey).\(typeIdentifier)"
     }
@@ -42,6 +47,7 @@ extension OpenWearablesHealthSDK {
             defaults.removeObject(forKey: anchorKey(for: t))
         }
         defaults.set(false, forKey: fullDoneKey())
+        defaults.set(false, forKey: forceFullKey())
     }
 
     // MARK: - Initial sync
