@@ -92,6 +92,18 @@ sdk.stopBackgroundSync()
 sdk.signOut()
 ```
 
+If you plan to reconnect immediately, use the callback overload instead. Local
+cleanup still happens immediately. Wait for confirmation before starting another
+session for the same user. A timeout leaves the server state unknown.
+
+```swift
+sdk.signOut { confirmed in
+    if confirmed {
+        // Safe to offer reconnect after the server acknowledged the DELETE.
+    }
+}
+```
+
 ## AppDelegate Setup
 
 Only needed when upgrading from a version before 0.14, so outbox items left on disk
