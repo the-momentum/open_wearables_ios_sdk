@@ -92,6 +92,10 @@ sdk.stopBackgroundSync()
 sdk.signOut()
 ```
 
+### Time zones
+
+The SDK uses the time zone recorded on the HealthKit sample, then the parent correlation's time zone if available. If neither provides a valid zone, the SDK estimates `zoneOffset` using the device's current time zone and the sample's start date. This accounts for daylight saving changes. Samples synced after travel may use a different zone from the one where they were recorded.
+
 ## AppDelegate Setup
 
 Only needed when upgrading from a version before 0.14, so outbox items left on disk
