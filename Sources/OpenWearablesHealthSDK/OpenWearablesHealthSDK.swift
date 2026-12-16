@@ -876,13 +876,17 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
             )
             return
         }
+        let epoch = currentSessionEpoch()
         fetchRestoreWindows(types: queryableTypes) { [weak self] windows in
             guard let self = self else { completion(); return }
-            if self.isSyncCancelled(generation: generation) {
+            // A sign-in since the request: the windows describe the previous account.
+            if self.isSyncCancelled(generation: generation) || self.currentSessionEpoch() != epoch {
                 self.finishSync(generation: generation)
                 completion()
                 return
             }
+            // resetAnchors() while the request was out: honour it, skip nothing.
+            let windows = self.defaults.bool(forKey: self.forceFullKey()) ? [:] : windows
             _ = self.startNewSyncState(fullExport: true, types: queryableTypes, restoreWindows: windows)
             self.runSession(
                 queryableTypes: queryableTypes, existingState: existingState, fullExport: true,
