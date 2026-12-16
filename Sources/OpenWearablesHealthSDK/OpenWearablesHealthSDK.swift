@@ -453,10 +453,10 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     ///
     /// Revoked HealthKit permission and app deletion cannot be reported this way; only
     /// a deliberate sign out reaches here.
-    internal func notifyBackendOfDisconnect() {
+    private func disconnectTask(completion: @escaping (Bool) -> Void) -> URLSessionDataTask? {
         guard let endpoint = disconnectEndpoint, let credential = authCredential else {
             logMessage("Disconnect not sent - no session")
-            return
+            return nil
         }
         
         var request = buildRequest(
@@ -467,28 +467,33 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         )
         request.timeoutInterval = Self.disconnectTimeout
         
-        foregroundSession.dataTask(with: request) { [weak self] _, response, error in
-            guard let self = self else { return }
-            if let error = error {
-                self.logDiagnostic("Disconnect failed: \(error.localizedDescription)")
-                return
-            }
+        return foregroundSession.dataTask(with: request) { [weak self] _, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if (200...299).contains(status) {
-                self.logMessage("Disconnect reported to backend")
+            let confirmed = error == nil && (200...299).contains(status)
+            if let error = error {
+                self?.logDiagnostic("Disconnect failed: \(error.localizedDescription)")
+            } else if confirmed {
+                self?.logMessage("Disconnect reported to backend")
             } else {
-                self.logDiagnostic("Disconnect rejected: HTTP \(status)")
+                self?.logDiagnostic("Disconnect rejected: HTTP \(status)")
             }
-        }.resume()
+            completion(confirmed)
+        }
     }
-    
+
     /// Sign out - reports the disconnect, cancels sync, clears all state.
     public func signOut() {
+        signOut(onDisconnect: { _ in })
+    }
+
+    /// Clears the local session immediately. Before reconnecting the same account,
+    /// wait for this callback to avoid racing the previous session's DELETE.
+    /// Only a 2xx response confirms disconnect. A timeout leaves server state unknown.
+    /// With no session the callback runs synchronously and returns false.
+    public func signOut(onDisconnect: @escaping (Bool) -> Void) {
         logMessage("Signing out")
-        
-        // Before anything clears the credential that authenticates it.
-        notifyBackendOfDisconnect()
-        
+        let task = disconnectTask(completion: onDisconnect)
+
         bumpSessionEpoch()
         cancelSync()
         stopBackgroundDelivery()
@@ -502,6 +507,11 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         OpenWearablesHealthSdkKeychain.clearAll()
         
         logMessage("Sign out complete - all sync state reset")
+        if let task = task {
+            task.resume()
+        } else {
+            onDisconnect(false)
+        }
     }
     
     /// Update tokens (e.g., after external token refresh).
