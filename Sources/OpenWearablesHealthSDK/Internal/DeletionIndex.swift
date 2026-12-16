@@ -76,6 +76,8 @@ internal struct DeletionIndexState: Codable, Equatable {
     var days: [Int: DayBloom] = [:]
     var frontierDay: Int?
     var targetDay: Int
+    /// What rebuilt days held before, until the deletions reported since are resolved.
+    var retired: [Int: DayBloom]?
 
     var isReady: Bool { frontierDay.map { $0 <= targetDay } ?? false }
 
@@ -85,7 +87,8 @@ internal struct DeletionIndexState: Codable, Equatable {
     }
 
     func days(containing id: UUID) -> [Int] {
-        days.compactMap { $0.value.mightContain(id) ? $0.key : nil }.sorted()
+        let filters = Array(days) + Array(retired ?? [:])
+        return Set(filters.compactMap { $0.value.mightContain(id) ? $0.key : nil }).sorted()
     }
 
     static func capacity(forSamples count: Int, day: Int, today: Int) -> Int {
@@ -101,10 +104,18 @@ internal struct DeletionIndexState: Codable, Equatable {
     }
 
     mutating func replaceDay(_ day: Int, ids: [UUID], today: Int) {
+        retired?[day] = nil
         guard !ids.isEmpty else { days[day] = nil; return }
         var bloom = DayBloom(capacity: DeletionIndexState.capacity(forSamples: ids.count, day: day, today: today))
         ids.forEach { bloom.insert($0) }
         days[day] = bloom
+    }
+
+    /// A sample deleted between the sync's anchored query and this read is only in the old filter, so it is kept.
+    mutating func rebuildDay(_ day: Int, ids: [UUID], today: Int) {
+        let old = days[day]
+        replaceDay(day, ids: ids, today: today)
+        if let old = old { retired = (retired ?? [:]).merging([day: old]) { kept, _ in kept } }
     }
 
     /// Moves the build target. Days older than the target are dropped; a target further back reopens the build.
@@ -112,9 +123,10 @@ internal struct DeletionIndexState: Codable, Equatable {
         if let frontier = frontierDay, frontier < day { frontierDay = day }
         targetDay = day
         days = days.filter { $0.key >= day }
+        retired = retired?.filter { $0.key >= day }
     }
 
-    var byteCount: Int { days.values.reduce(0) { $0 + $1.bits.count } }
+    var byteCount: Int { (Array(days.values) + Array((retired ?? [:]).values)).reduce(0) { $0 + $1.bits.count } }
 }
 
 internal enum DeletionDay {

@@ -278,14 +278,23 @@ extension OpenWearablesHealthSDK {
     // MARK: Overfull days
 
     /// A day a pending deletion still maps to is left as it is: rebuilt from HealthKit it would lose that id.
+    /// Old filters of rebuilt days go once a type has no pending deletion: the sync before this run reported
+    /// every deletion since their rebuild.
     private func rebuildOverfullDays(_ run: MaintenanceRun, completion: @escaping () -> Void) {
         let store = run.store
         let target = deletionTargetDay()
         let pending = store.pendingDeletions()
         let overfull = run.types.flatMap { type -> [(HKSampleType, Int)] in
-            let state = store.state(type.identifier, targetDay: target)
-            let owed = Set((pending[type.identifier] ?? []).flatMap { state.days(containing: $0) })
-            return state.days.filter { $0.value.isOverfull && !owed.contains($0.key) }.map { (type, $0.key) }
+            var state = store.state(type.identifier, targetDay: target)
+            let ids = pending[type.identifier] ?? []
+            if ids.isEmpty, state.retired != nil {
+                store.update(type.identifier, targetDay: target) { $0.retired = nil }
+                state.retired = nil
+            }
+            let owed = Set(ids.flatMap { state.days(containing: $0) })
+            return state.days
+                .filter { $0.value.isOverfull && !owed.contains($0.key) && state.retired?[$0.key] == nil }
+                .map { (type, $0.key) }
         }
         rebuildDays(run, days: overfull, index: 0, completion: completion)
     }
@@ -298,7 +307,7 @@ extension OpenWearablesHealthSDK {
             guard !self.isSyncCancelled(generation: run.generation), let samples = samples else { completion(); return }
             let today = DeletionDay.number(Date())
             run.store.update(type.identifier, targetDay: self.deletionTargetDay()) { state in
-                state.replaceDay(day, ids: samples.map(\.uuid), today: today)
+                state.rebuildDay(day, ids: samples.map(\.uuid), today: today)
             }
             run.daysRebuilt += 1
             self.rebuildDays(run, days: days, index: index + 1, completion: completion)

@@ -96,6 +96,38 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertEqual(state.days(containing: deleted), [])
     }
 
+    func testARebuiltDayStillFindsWhatItHeldBefore() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let deletedMeanwhile = UUID()
+        let kept = UUID()
+        state.replaceDay(12, ids: [deletedMeanwhile, kept], today: 20)
+
+        state.rebuildDay(12, ids: [kept], today: 20)
+
+        XCTAssertEqual(state.days(containing: deletedMeanwhile), [12])
+        XCTAssertEqual(state.days(containing: kept), [12])
+    }
+
+    func testAResentDayDropsWhatItHeldBeforeItsRebuild() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let deleted = UUID()
+        state.replaceDay(12, ids: [deleted], today: 20)
+        state.rebuildDay(12, ids: [UUID()], today: 20)
+
+        state.replaceDay(12, ids: [UUID()], today: 20)
+
+        XCTAssertEqual(state.days(containing: deleted), [])
+        XCTAssertNil(state.retired?[12])
+    }
+
+    func testAStateWithoutOldFiltersReadsBack() throws {
+        let state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+
+        let data = try PropertyListEncoder().encode(state)
+
+        XCTAssertEqual(try PropertyListDecoder().decode(DeletionIndexState.self, from: data), state)
+    }
+
     func testAnEmptyDayHasNoFilter() {
         var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
         state.replaceDay(12, ids: [UUID()], today: 20)
