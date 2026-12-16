@@ -23,9 +23,12 @@ struct SyncState: Codable {
     /// Stable for one historical or live run. Optional so a state file written
     /// before this field existed still decodes; the next attribution call fills it in.
     var sessionId: String?
-    
+    /// What the server already holds per type, read once when a full export starts after sign-in.
+    var restoreWindows: [String: RestoreWindow]?
+
     var hasProgress: Bool {
-        return totalSentCount > 0 || !completedTypes.isEmpty
+        return totalSentCount > 0 || !completedTypes.isEmpty ||
+            typeProgress.values.contains { $0.pendingOlderThan != nil }
     }
     
     /// What the backend `/sync` and `/logs` endpoints already accept.
@@ -138,7 +141,7 @@ extension OpenWearablesHealthSDK {
         return (sessionId, state.syncType)
     }
     
-    internal func startNewSyncState(fullExport: Bool, types: [HKSampleType]) -> SyncState {
+    internal func startNewSyncState(fullExport: Bool, types: [HKSampleType], restoreWindows: [String: RestoreWindow]? = nil) -> SyncState {
         let state = SyncState(
             userKey: userKey(),
             fullExport: fullExport,
@@ -147,7 +150,8 @@ extension OpenWearablesHealthSDK {
             totalSentCount: 0,
             completedTypes: [],
             currentTypeIndex: 0,
-            sessionId: UUID().uuidString
+            sessionId: UUID().uuidString,
+            restoreWindows: restoreWindows
         )
         
         saveSyncState(state)
@@ -162,6 +166,7 @@ extension OpenWearablesHealthSDK {
         if state.fullExport {
             let fullDoneKey = "fullDone.\(state.userKey)"
             defaults.set(true, forKey: fullDoneKey)
+            defaults.set(false, forKey: "forceFull.\(state.userKey)")
             defaults.synchronize()
             logMessage("Marked full export complete")
         }
