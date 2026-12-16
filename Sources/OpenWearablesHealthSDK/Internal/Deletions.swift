@@ -126,7 +126,7 @@ extension OpenWearablesHealthSDK {
         let kb = states.reduce(0) { $0 + $1.byteCount } / 1024
         let pending = store.pendingDeletions().values.reduce(0) { $0 + $1.count }
         let ms = Int(Date().timeIntervalSince(run.startedAt) * 1000)
-        logMessage(
+        logDiagnostic(
             "Deletion index: \(ready)/\(run.types.count) types ready, \(kb) KB, built \(run.windowsBuilt) windows " +
             "(\(run.samplesIndexed) samples), resent \(run.daysResent) days for \(run.deletionsResolved) deletions, " +
             "\(run.deletionsUnresolved) not found, \(run.daysRebuilt) days rebuilt, \(pending) pending, \(ms) ms"
@@ -163,7 +163,7 @@ extension OpenWearablesHealthSDK {
             if !unresolved.isEmpty {
                 run.deletionsUnresolved += unresolved.count
                 store.removePending(type.identifier, ids: unresolved)
-                logMessage("\(shortTypeName(type.identifier)): \(unresolved.count) deleted samples not found in the last year")
+                logDiagnostic("\(shortTypeName(type.identifier)): \(unresolved.count) deleted samples not found in the last year")
             }
             resends += byDay.keys.sorted().map { DayResend(type: type, day: $0, ids: byDay[$0]!) }
         }
@@ -189,7 +189,7 @@ extension OpenWearablesHealthSDK {
             data["replaceRanges"] = [OpenWearablesHealthSDK.replaceRange(type: resend.type, start: rangeStart, end: rangeEnd)]
             payload["data"] = data
             let context = SyncRequestContext(inBackground: self.backgroundTimeRemainingIfInBackground() != nil, trigger: run.trigger)
-            self.logMessage("  \(self.shortTypeName(resend.type.identifier)): resending \(samples.count) samples of day \(OpenWearablesHealthSDK.dayLabel(resend.day)) for \(resend.ids.count) deletions")
+            self.logDiagnostic("  \(self.shortTypeName(resend.type.identifier)): resending \(samples.count) samples of day \(OpenWearablesHealthSDK.dayLabel(resend.day)) for \(resend.ids.count) deletions")
 
             self.uploadCombinedPayload(
                 payload: payload, endpoint: run.endpoint, credential: credential,
@@ -297,7 +297,7 @@ extension OpenWearablesHealthSDK {
             [weak self] _, samples, error in
             if let error = error {
                 if self?.isProtectedDataError(error) == true { self?.pendingSyncAfterUnlock = true }
-                self?.logMessage("\(self?.shortTypeName(type.identifier) ?? type.identifier): deletion index read failed - \(error.localizedDescription)")
+                self?.logDiagnostic("\(self?.shortTypeName(type.identifier) ?? type.identifier): deletion index read failed - \(error.localizedDescription)")
                 completion(nil)
                 return
             }
