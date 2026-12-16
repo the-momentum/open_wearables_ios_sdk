@@ -109,6 +109,7 @@ internal struct DeletionIndexState: Codable, Equatable {
 
     /// Moves the build target. Days older than the target are dropped; a target further back reopens the build.
     mutating func retarget(to day: Int) {
+        if let frontier = frontierDay, frontier < day { frontierDay = day }
         targetDay = day
         days = days.filter { $0.key >= day }
     }
@@ -183,10 +184,10 @@ internal final class DeletionIndexStore {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         for typeIdentifier in dirty {
-            guard let state = states[typeIdentifier], let data = try? encoder.encode(state) else { continue }
-            try? data.write(to: stateURL(typeIdentifier), options: .atomic)
+            guard let state = states[typeIdentifier], let data = try? encoder.encode(state),
+                  (try? data.write(to: stateURL(typeIdentifier), options: .atomic)) != nil else { continue }
+            dirty.remove(typeIdentifier)
         }
-        dirty.removeAll()
     }
 
     // MARK: - Pending deletions
@@ -204,21 +205,22 @@ internal final class DeletionIndexStore {
         return loaded
     }
 
-    private func savePending(_ value: [String: Set<UUID>]) {
+    @discardableResult
+    private func savePending(_ value: [String: Set<UUID>]) -> Bool {
         pending = value
         let encoded = value.filter { !$0.value.isEmpty }.mapValues { $0.map(\.uuidString).sorted() }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(encoded) {
-            try? data.write(to: pendingURL, options: .atomic)
-        }
+        guard let data = try? JSONEncoder().encode(encoded) else { return false }
+        return (try? data.write(to: pendingURL, options: .atomic)) != nil
     }
 
-    func addPending(_ typeIdentifier: String, ids: [UUID]) {
-        guard !ids.isEmpty else { return }
+    /// False when the file could not be written.
+    func addPending(_ typeIdentifier: String, ids: [UUID]) -> Bool {
+        guard !ids.isEmpty else { return true }
         lock.lock(); defer { lock.unlock() }
         var value = loadedPending()
         value[typeIdentifier, default: []].formUnion(ids)
-        savePending(value)
+        return savePending(value)
     }
 
     func removePending(_ typeIdentifier: String, ids: [UUID]) {

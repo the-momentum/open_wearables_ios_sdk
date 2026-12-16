@@ -38,9 +38,10 @@ extension OpenWearablesHealthSDK {
         return max(yearBack, DeletionDay.number(start))
     }
 
-    internal func enqueueDeletions(type: HKSampleType, objects: [HKDeletedObject]?) {
-        guard OpenWearablesHealthSDK.replacesDaysOnDeletion(type), let objects = objects, !objects.isEmpty else { return }
-        deletionStore().addPending(type.identifier, ids: objects.map(\.uuid))
+    /// False when the deletions could not be saved; the chunk must then not advance its anchor.
+    internal func enqueueDeletions(type: HKSampleType, objects: [HKDeletedObject]?) -> Bool {
+        guard OpenWearablesHealthSDK.replacesDaysOnDeletion(type), let objects = objects, !objects.isEmpty else { return true }
+        return deletionStore().addPending(type.identifier, ids: objects.map(\.uuid))
     }
 
     internal func recordSyncedSamples(type: HKSampleType, samples: [HKSample]) {
@@ -57,6 +58,7 @@ extension OpenWearablesHealthSDK {
     // MARK: - Maintenance after a sync
 
     private final class MaintenanceRun {
+        let store: DeletionIndexStore
         let types: [HKSampleType]
         let endpoint: URL
         let generation: Int
@@ -70,7 +72,11 @@ extension OpenWearablesHealthSDK {
         var deletionsUnresolved = 0
         var daysRebuilt = 0
 
-        init(types: [HKSampleType], endpoint: URL, generation: Int, trigger: SyncTrigger, deadline: Date) {
+        init(
+            store: DeletionIndexStore, types: [HKSampleType], endpoint: URL, generation: Int, trigger: SyncTrigger,
+            deadline: Date
+        ) {
+            self.store = store
             self.types = types
             self.endpoint = endpoint
             self.generation = generation
@@ -104,7 +110,7 @@ extension OpenWearablesHealthSDK {
             return
         }
         let run = MaintenanceRun(
-            types: indexed, endpoint: endpoint, generation: generation, trigger: trigger,
+            store: deletionStore(), types: indexed, endpoint: endpoint, generation: generation, trigger: trigger,
             deadline: Date().addingTimeInterval(budget)
         )
         resolvePendingDeletions(run) { [weak self] in
@@ -118,7 +124,8 @@ extension OpenWearablesHealthSDK {
     }
 
     private func finishMaintenance(_ run: MaintenanceRun) {
-        let store = deletionStore()
+        let store = run.store
+        guard !isSyncCancelled(generation: run.generation) else { return }
         store.flush()
         let target = deletionTargetDay()
         let states = run.types.map { store.state($0.identifier, targetDay: target) }
@@ -142,7 +149,7 @@ extension OpenWearablesHealthSDK {
     }
 
     private func resolvePendingDeletions(_ run: MaintenanceRun, completion: @escaping () -> Void) {
-        let store = deletionStore()
+        let store = run.store
         let target = deletionTargetDay()
         var resends: [DayResend] = []
         var remainingDays: [UUID: Set<Int>] = [:]
@@ -182,7 +189,10 @@ extension OpenWearablesHealthSDK {
 
         readSamples(type: resend.type, from: rangeStart, to: rangeEnd) { [weak self] samples in
             guard let self = self else { completion(); return }
-            guard let samples = samples, let credential = self.authCredential else { completion(); return }
+            guard self.hasMaintenanceTime(run), let samples = samples, let credential = self.authCredential else {
+                completion()
+                return
+            }
 
             var payload = self.buildCombinedPayload(samples: samples)
             var data = payload["data"] as? [String: Any] ?? [:]
@@ -196,9 +206,12 @@ extension OpenWearablesHealthSDK {
                 generation: run.generation, syncContext: context
             ) { [weak self] ok in
                 guard let self = self else { completion(); return }
-                guard ok else { completion(); return }
+                guard ok else {
+                    self.resendDays(run, resends: resends, index: index + 1, remainingDays: remainingDays, completion: completion)
+                    return
+                }
                 let today = DeletionDay.number(Date())
-                let store = self.deletionStore()
+                let store = run.store
                 store.update(resend.type.identifier, targetDay: self.deletionTargetDay()) { state in
                     state.replaceDay(resend.day, ids: samples.map(\.uuid), today: today)
                 }
@@ -236,7 +249,7 @@ extension OpenWearablesHealthSDK {
         let type = run.types[typeIndex]
         let target = deletionTargetDay()
         let today = DeletionDay.number(Date())
-        let store = deletionStore()
+        let store = run.store
         let state = store.state(type.identifier, targetDay: target)
         if state.isReady {
             buildDeletionIndex(run, typeIndex: typeIndex + 1, completion: completion)
@@ -247,7 +260,7 @@ extension OpenWearablesHealthSDK {
         let startDay = max(target, endDay - OpenWearablesHealthSDK.deletionIndexWindowDays)
         readSamples(type: type, from: DeletionDay.start(startDay), to: DeletionDay.start(endDay)) { [weak self] samples in
             guard let self = self else { completion(); return }
-            guard let samples = samples else { completion(); return }
+            guard !self.isSyncCancelled(generation: run.generation), let samples = samples else { completion(); return }
             var byDay: [Int: [UUID]] = [:]
             for sample in samples {
                 byDay[DeletionDay.number(sample.startDate), default: []].append(sample.uuid)
@@ -264,11 +277,15 @@ extension OpenWearablesHealthSDK {
 
     // MARK: Overfull days
 
+    /// A day a pending deletion still maps to is left as it is: rebuilt from HealthKit it would lose that id.
     private func rebuildOverfullDays(_ run: MaintenanceRun, completion: @escaping () -> Void) {
-        let store = deletionStore()
+        let store = run.store
         let target = deletionTargetDay()
-        let overfull = run.types.flatMap { type in
-            store.state(type.identifier, targetDay: target).days.filter(\.value.isOverfull).map { (type, $0.key) }
+        let pending = store.pendingDeletions()
+        let overfull = run.types.flatMap { type -> [(HKSampleType, Int)] in
+            let state = store.state(type.identifier, targetDay: target)
+            let owed = Set((pending[type.identifier] ?? []).flatMap { state.days(containing: $0) })
+            return state.days.filter { $0.value.isOverfull && !owed.contains($0.key) }.map { (type, $0.key) }
         }
         rebuildDays(run, days: overfull, index: 0, completion: completion)
     }
@@ -278,9 +295,9 @@ extension OpenWearablesHealthSDK {
         let (type, day) = days[index]
         readSamples(type: type, from: DeletionDay.start(day), to: DeletionDay.start(day + 1)) { [weak self] samples in
             guard let self = self else { completion(); return }
-            guard let samples = samples else { completion(); return }
+            guard !self.isSyncCancelled(generation: run.generation), let samples = samples else { completion(); return }
             let today = DeletionDay.number(Date())
-            self.deletionStore().update(type.identifier, targetDay: self.deletionTargetDay()) { state in
+            run.store.update(type.identifier, targetDay: self.deletionTargetDay()) { state in
                 state.replaceDay(day, ids: samples.map(\.uuid), today: today)
             }
             run.daysRebuilt += 1

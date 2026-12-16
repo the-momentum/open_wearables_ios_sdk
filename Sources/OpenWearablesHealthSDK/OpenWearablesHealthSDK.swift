@@ -906,11 +906,13 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                     finish()
                     return
                 }
-                self.finalizeSyncState()
+                // Finalized after maintenance, so its day resends join this sync session.
                 self.runDeletionMaintenance(
-                    types: queryableTypes, endpoint: endpoint, generation: generation, trigger: trigger,
-                    completion: finish
-                )
+                    types: queryableTypes, endpoint: endpoint, generation: generation, trigger: trigger
+                ) {
+                    self.finalizeSyncState()
+                    finish()
+                }
             }
         }
         
@@ -1569,7 +1571,11 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 // chunk with samples + deletions look like the last one, so the anchor
                 // for the remaining (unfetched) data was never advanced.
                 let isLastChunk = (samples.count + deletedCount) < chunkLimit
-                self.enqueueDeletions(type: type, objects: deletedObjects)
+                guard self.enqueueDeletions(type: type, objects: deletedObjects) else {
+                    self.logDiagnostic("\(self.shortTypeName(type.identifier)): could not save \(deletedCount) deletions - pausing sync")
+                    completion(false, [], nil, nil, false)
+                    return
+                }
                 self.logMessage("  \(self.shortTypeName(type.identifier)): \(samples.count) samples" + (deletedCount > 0 ? ", \(deletedCount) deleted" : ""))
                 completion(true, samples, newAnchor, anchorData, isLastChunk)
             }

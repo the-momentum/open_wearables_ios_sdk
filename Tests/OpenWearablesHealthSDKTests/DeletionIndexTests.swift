@@ -123,6 +123,17 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertTrue(state.isReady)
     }
 
+    func testATargetMovedForwardAndBackRebuildsTheDroppedDays() {
+        var state = DeletionIndexState(frontierDay: 100, targetDay: 100)
+        state.replaceDay(105, ids: [UUID()], today: 120)
+
+        state.retarget(to: 110)
+        state.retarget(to: 100)
+
+        XCTAssertEqual(state.frontierDay, 110)
+        XCTAssertFalse(state.isReady)
+    }
+
     func testMovingTheTargetBackReopensTheBuild() {
         var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
 
@@ -162,7 +173,7 @@ final class DeletionIndexTests: XCTestCase {
         let first = UUID()
         let second = UUID()
         let store = DeletionIndexStore(directory: directory)
-        store.addPending("HKQuantityTypeIdentifierStepCount", ids: [first, second, first])
+        XCTAssertTrue(store.addPending("HKQuantityTypeIdentifierStepCount", ids: [first, second, first]))
         store.removePending("HKQuantityTypeIdentifierStepCount", ids: [second])
 
         let pending = DeletionIndexStore(directory: directory).pendingDeletions()
@@ -170,10 +181,31 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertEqual(pending, ["HKQuantityTypeIdentifierStepCount": [first]])
     }
 
+    func testAnUnwritableStoreReportsUnsavedDeletions() throws {
+        let blocked = temporaryDirectory()
+        try Data().write(to: blocked)
+        let store = DeletionIndexStore(directory: blocked)
+
+        XCTAssertFalse(store.addPending("HKQuantityTypeIdentifierStepCount", ids: [UUID()]))
+    }
+
+    func testAFailedFlushIsRetried() throws {
+        let directory = temporaryDirectory()
+        try Data().write(to: directory)
+        let store = DeletionIndexStore(directory: directory)
+        store.update("HKQuantityTypeIdentifierStepCount", targetDay: 1) { $0.frontierDay = 1 }
+        store.flush()
+
+        try FileManager.default.removeItem(at: directory)
+        store.flush()
+
+        XCTAssertTrue(DeletionIndexStore(directory: directory).state("HKQuantityTypeIdentifierStepCount", targetDay: 1).isReady)
+    }
+
     func testClearRemovesEverything() {
         let directory = temporaryDirectory()
         let store = DeletionIndexStore(directory: directory)
-        store.addPending("HKQuantityTypeIdentifierStepCount", ids: [UUID()])
+        _ = store.addPending("HKQuantityTypeIdentifierStepCount", ids: [UUID()])
         store.update("HKQuantityTypeIdentifierStepCount", targetDay: 1) { $0.frontierDay = 1 }
         store.flush()
 
