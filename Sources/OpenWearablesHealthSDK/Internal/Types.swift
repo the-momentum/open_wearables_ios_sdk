@@ -1298,7 +1298,7 @@ extension OpenWearablesHealthSDK {
     
     // MARK: - Zone Offset
     
-    private func _zoneOffsetString(metadata: [String: Any]?, fallback: [String: Any]? = nil, date: Date) -> Any {
+    private func _zoneOffsetString(metadata: [String: Any]?, fallback: [String: Any]? = nil, date: Date) -> String {
         if let tzName = metadata?[HKMetadataKeyTimeZone] as? String,
            let tz = TimeZone(identifier: tzName) {
             return _formatZoneOffset(tz.secondsFromGMT(for: date))
@@ -1307,7 +1307,9 @@ extension OpenWearablesHealthSDK {
            let tz = TimeZone(identifier: tzName) {
             return _formatZoneOffset(tz.secondsFromGMT(for: date))
         }
-        return NSNull()
+        // HealthKit often omits the zone on quantity samples. Use the device zone
+        // at sync time, applying its DST rules for the sample's start date.
+        return _formatZoneOffset(TimeZone.current.secondsFromGMT(for: date))
     }
     
     private func _formatZoneOffset(_ totalSeconds: Int) -> String {
