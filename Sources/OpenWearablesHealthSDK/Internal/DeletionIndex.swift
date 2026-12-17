@@ -143,6 +143,7 @@ internal final class DeletionIndexStore {
     private var states: [String: DeletionIndexState] = [:]
     private var dirty: Set<String> = []
     private var pending: [String: Set<UUID>]?
+    private var pendingUnsaved = false
 
     init(directory: URL) {
         self.directory = directory
@@ -191,6 +192,7 @@ internal final class DeletionIndexStore {
 
     func flush() {
         lock.lock(); defer { lock.unlock() }
+        if pendingUnsaved, let value = pending { savePending(value) }
         guard !dirty.isEmpty else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = PropertyListEncoder()
@@ -222,11 +224,12 @@ internal final class DeletionIndexStore {
         pending = value
         let encoded = value.filter { !$0.value.isEmpty }.mapValues { $0.map(\.uuidString).sorted() }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(encoded) else { return false }
-        return (try? data.write(to: pendingURL, options: .atomic)) != nil
+        pendingUnsaved = (try? JSONEncoder().encode(encoded).write(to: pendingURL, options: .atomic)) == nil
+        return !pendingUnsaved
     }
 
-    /// False when the file could not be written.
+    /// False when the file could not be written; the deletions stay in memory and the next write saves them.
+    @discardableResult
     func addPending(_ typeIdentifier: String, ids: [UUID]) -> Bool {
         guard !ids.isEmpty else { return true }
         lock.lock(); defer { lock.unlock() }
@@ -241,6 +244,12 @@ internal final class DeletionIndexStore {
         var value = loadedPending()
         value[typeIdentifier]?.subtract(ids)
         savePending(value)
+    }
+
+    /// Pending deletions held only in memory, lost if the app is killed before a write succeeds.
+    func unsavedPendingCount() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return pendingUnsaved ? loadedPending().values.reduce(0) { $0 + $1.count } : 0
     }
 
     func pendingDeletions() -> [String: Set<UUID>] {

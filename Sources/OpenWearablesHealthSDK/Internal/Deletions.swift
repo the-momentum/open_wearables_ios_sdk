@@ -38,10 +38,12 @@ extension OpenWearablesHealthSDK {
         return max(yearBack, DeletionDay.number(start))
     }
 
-    /// False when the deletions could not be saved; the chunk must then not advance its anchor.
-    internal func enqueueDeletions(type: HKSampleType, objects: [HKDeletedObject]?) -> Bool {
-        guard OpenWearablesHealthSDK.replacesDaysOnDeletion(type), let objects = objects, !objects.isEmpty else { return true }
-        return deletionStore().addPending(type.identifier, ids: objects.map(\.uuid))
+    /// A deletion that can't be written stays in memory until a later write succeeds; the sync goes on.
+    internal func enqueueDeletions(type: HKSampleType, objects: [HKDeletedObject]?) {
+        guard OpenWearablesHealthSDK.replacesDaysOnDeletion(type), let objects = objects, !objects.isEmpty else { return }
+        if !deletionStore().addPending(type.identifier, ids: objects.map(\.uuid)) {
+            logDiagnostic("\(shortTypeName(type.identifier)): could not save \(objects.count) deletions, kept in memory")
+        }
     }
 
     internal func recordSyncedSamples(type: HKSampleType, samples: [HKSample]) {
@@ -132,11 +134,13 @@ extension OpenWearablesHealthSDK {
         let ready = states.filter(\.isReady).count
         let kb = states.reduce(0) { $0 + $1.byteCount } / 1024
         let pending = store.pendingDeletions().values.reduce(0) { $0 + $1.count }
+        let unsaved = store.unsavedPendingCount()
         let ms = Int(Date().timeIntervalSince(run.startedAt) * 1000)
         logDiagnostic(
             "Deletion index: \(ready)/\(run.types.count) types ready, \(kb) KB, built \(run.windowsBuilt) windows " +
             "(\(run.samplesIndexed) samples), resent \(run.daysResent) days for \(run.deletionsResolved) deletions, " +
-            "\(run.deletionsUnresolved) not found, \(run.daysRebuilt) days rebuilt, \(pending) pending, \(ms) ms"
+            "\(run.deletionsUnresolved) not found, \(run.daysRebuilt) days rebuilt, \(pending) pending" +
+            (unsaved > 0 ? " (\(unsaved) not saved)" : "") + ", \(ms) ms"
         )
     }
 

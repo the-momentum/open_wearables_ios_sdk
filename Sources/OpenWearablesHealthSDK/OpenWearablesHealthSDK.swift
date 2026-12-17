@@ -1571,11 +1571,7 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 // chunk with samples + deletions look like the last one, so the anchor
                 // for the remaining (unfetched) data was never advanced.
                 let isLastChunk = (samples.count + deletedCount) < chunkLimit
-                guard self.enqueueDeletions(type: type, objects: deletedObjects) else {
-                    self.logDiagnostic("\(self.shortTypeName(type.identifier)): could not save \(deletedCount) deletions - pausing sync")
-                    completion(false, [], nil, nil, false)
-                    return
-                }
+                self.enqueueDeletions(type: type, objects: deletedObjects)
                 self.logMessage("  \(self.shortTypeName(type.identifier)): \(samples.count) samples" + (deletedCount > 0 ? ", \(deletedCount) deleted" : ""))
                 completion(true, samples, newAnchor, anchorData, isLastChunk)
             }
