@@ -72,6 +72,7 @@ extension OpenWearablesHealthSDK {
         var daysResent = 0
         var deletionsResolved = 0
         var deletionsUnresolved = 0
+        var notFoundByType: [String: Int] = [:]
         var daysRebuilt = 0
 
         init(
@@ -139,9 +140,10 @@ extension OpenWearablesHealthSDK {
         logDiagnostic(
             "Deletion index: \(ready)/\(run.types.count) types ready, \(kb) KB, built \(run.windowsBuilt) windows " +
             "(\(run.samplesIndexed) samples), resent \(run.daysResent) days for \(run.deletionsResolved) deletions, " +
-            "\(run.deletionsUnresolved) not found, \(run.daysRebuilt) days rebuilt, \(pending) pending" +
+            "\(run.deletionsUnresolved) not in filters, \(run.daysRebuilt) days rebuilt, \(pending) pending" +
             (unsaved > 0 ? " (\(unsaved) not saved)" : "") + ", \(ms) ms"
         )
+        sendDeletionsNotFoundLog(run.notFoundByType)
     }
 
     // MARK: Pending deletions
@@ -173,8 +175,9 @@ extension OpenWearablesHealthSDK {
             }
             if !unresolved.isEmpty {
                 run.deletionsUnresolved += unresolved.count
+                run.notFoundByType[type.identifier] = unresolved.count
                 store.removePending(type.identifier, ids: unresolved)
-                logDiagnostic("\(shortTypeName(type.identifier)): \(unresolved.count) deleted samples not found in the last year")
+                logDiagnostic("\(shortTypeName(type.identifier)): \(unresolved.count) deletions not in the day filters, ignored")
             }
             resends += byDay.keys.sorted().map { DayResend(type: type, day: $0, ids: byDay[$0]!) }
         }

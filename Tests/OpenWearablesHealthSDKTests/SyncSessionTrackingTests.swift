@@ -96,4 +96,38 @@ final class SyncSessionTrackingTests: XCTestCase {
             XCTAssertNil(logs.first?.json?["syncType"])
         }
     }
+
+    func testDeletionsNotFoundAreReportedPerType() {
+        withIsolatedSDK { sdk, _ in
+            StubURLProtocol.install { _ in .status(202) }
+
+            var finished = false
+            sdk.sendDeletionsNotFoundLog([
+                "HKQuantityTypeIdentifierStepCount": 2,
+                "HKQuantityTypeIdentifierHeartRate": 3
+            ]) { finished = true }
+            XCTAssertTrue(waitUntil { finished })
+
+            let logs = StubURLProtocol.recorded(matching: "/logs")
+            XCTAssertEqual(logs.count, 1)
+            let events = logs.first?.json?["events"] as? [[String: Any]] ?? []
+            XCTAssertEqual(events.map { $0["eventType"] as? String }, ["deletions_not_found", "deletions_not_found"])
+            XCTAssertEqual(events.map { $0["dataType"] as? String }, [
+                "HKQuantityTypeIdentifierHeartRate", "HKQuantityTypeIdentifierStepCount"
+            ])
+            XCTAssertEqual(events.map { $0["count"] as? Int }, [3, 2])
+        }
+    }
+
+    func testNothingIsSentWithoutDeletionsNotFound() {
+        withIsolatedSDK { sdk, _ in
+            StubURLProtocol.install { _ in .status(202) }
+
+            var finished = false
+            sdk.sendDeletionsNotFoundLog([:]) { finished = true }
+            XCTAssertTrue(waitUntil { finished })
+
+            XCTAssertTrue(StubURLProtocol.recorded(matching: "/logs").isEmpty)
+        }
+    }
 }
