@@ -200,6 +200,24 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertTrue(reloaded.isReady)
     }
 
+    func testFilesByteCountSumsOnlyTheFilterFiles() throws {
+        let directory = temporaryDirectory()
+        let store = DeletionIndexStore(directory: directory)
+        XCTAssertEqual(store.filesByteCount(), 0)
+        for type in ["HKQuantityTypeIdentifierHeartRate", "HKQuantityTypeIdentifierStepCount"] {
+            store.update(type, targetDay: 10) { $0.replaceDay(11, ids: [UUID()], today: 11) }
+        }
+        XCTAssertTrue(store.addPending("HKQuantityTypeIdentifierStepCount", ids: [UUID()]))
+        store.flush()
+
+        let plists = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "plist" }
+            .map { try Data(contentsOf: $0).count }
+
+        XCTAssertEqual(plists.count, 2)
+        XCTAssertEqual(store.filesByteCount(), plists.reduce(0, +))
+    }
+
     func testPendingDeletionsSurviveARestart() {
         let directory = temporaryDirectory()
         let first = UUID()

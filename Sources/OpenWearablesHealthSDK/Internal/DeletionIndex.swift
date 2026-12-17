@@ -204,6 +204,13 @@ internal final class DeletionIndexStore {
         }
     }
 
+    /// Size of the saved filter files of all types together.
+    func filesByteCount() -> Int {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return urls.filter { $0.pathExtension == "plist" }
+            .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    }
+
     // MARK: - Pending deletions
 
     private func loadedPending() -> [String: Set<UUID>] {

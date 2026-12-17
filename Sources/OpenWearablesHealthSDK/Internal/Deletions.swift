@@ -134,11 +134,12 @@ extension OpenWearablesHealthSDK {
         let states = run.types.map { store.state($0.identifier, targetDay: target) }
         let ready = states.filter(\.isReady).count
         let kb = states.reduce(0) { $0 + $1.byteCount } / 1024
+        let fileKB = store.filesByteCount() / 1024
         let pending = store.pendingDeletions().values.reduce(0) { $0 + $1.count }
         let unsaved = store.unsavedPendingCount()
         let ms = Int(Date().timeIntervalSince(run.startedAt) * 1000)
         logDiagnostic(
-            "Deletion index: \(ready)/\(run.types.count) types ready, \(kb) KB, built \(run.windowsBuilt) windows " +
+            "Deletion index: \(ready)/\(run.types.count) types ready, \(kb) KB (\(fileKB) KB in files), built \(run.windowsBuilt) windows " +
             "(\(run.samplesIndexed) samples), resent \(run.daysResent) days for \(run.deletionsResolved) deletions, " +
             "\(run.deletionsUnresolved) not in filters, \(run.daysRebuilt) days rebuilt, \(pending) pending" +
             (unsaved > 0 ? " (\(unsaved) not saved)" : "") + ", \(ms) ms"
