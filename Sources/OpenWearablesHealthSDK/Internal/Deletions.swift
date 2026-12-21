@@ -30,27 +30,22 @@ extension OpenWearablesHealthSDK {
         return store
     }
 
-    private func deletionQueryFailedKey(_ typeIdentifier: String) -> String {
-        "deletionQueryFailed.\(userKey()).\(typeIdentifier)"
+    /// Types whose last anchored query in this process succeeded, so every deletion up to it was reported.
+    /// Held in memory only: after a restart a type counts as unknown until its next good query.
+    internal func setDeletionQuerySucceeded(_ type: HKSampleType, _ succeeded: Bool) {
+        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
+        if succeeded { deletionQuerySucceededTypes.insert(type.identifier) } else { deletionQuerySucceededTypes.remove(type.identifier) }
     }
 
-    /// Marks a type whose last anchored query failed: its deletions since the last good query are not known yet.
-    /// Kept across restarts, like the anchor it belongs to.
-    internal func setDeletionQueryFailed(_ type: HKSampleType, _ failed: Bool) {
-        if failed {
-            defaults.set(true, forKey: deletionQueryFailedKey(type.identifier))
-        } else {
-            defaults.removeObject(forKey: deletionQueryFailedKey(type.identifier))
-        }
-    }
-
-    internal func deletionQueryFailed(_ type: HKSampleType) -> Bool {
-        defaults.bool(forKey: deletionQueryFailedKey(type.identifier))
+    internal func deletionQuerySucceeded(_ type: HKSampleType) -> Bool {
+        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
+        return deletionQuerySucceededTypes.contains(type.identifier)
     }
 
     internal func clearDeletionIndex() {
         deletionStore().clear()
-        trackedTypes.forEach { defaults.removeObject(forKey: deletionQueryFailedKey($0.identifier)) }
+        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
+        deletionQuerySucceededTypes.removeAll()
     }
 
     internal func deletionTargetDay(now: Date = Date()) -> Int {
@@ -377,7 +372,7 @@ extension OpenWearablesHealthSDK {
         let overfull = run.types.flatMap { type -> [(HKSampleType, Int)] in
             var state = store.state(type.identifier, targetDay: target)
             let ids = pending[type.identifier] ?? []
-            if ids.isEmpty, state.retired != nil, !deletionQueryFailed(type) {
+            if ids.isEmpty, state.retired != nil, deletionQuerySucceeded(type) {
                 store.update(type.identifier, targetDay: target) { $0.retired = nil }
                 state.retired = nil
             }
