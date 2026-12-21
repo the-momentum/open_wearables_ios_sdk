@@ -411,6 +411,27 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertFalse(store.state("HKQuantityTypeIdentifierStepCount", targetDay: 1).isReady)
     }
 
+    func testClearedStoreDoesNotWriteFilesBack() {
+        let directory = temporaryDirectory()
+        let store = DeletionIndexStore(directory: directory)
+        store.clear()
+
+        XCTAssertTrue(store.addPending("HKQuantityTypeIdentifierStepCount", ids: [UUID()]))
+        store.update("HKQuantityTypeIdentifierStepCount", targetDay: 1) { $0.frontierDay = 1 }
+        store.flush()
+        XCTAssertTrue(store.savePendingIfUnsaved())
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    func testSignOutGivesTheNextUserAFreshStore() {
+        withIsolatedSDK { sdk, _ in
+            let before = sdk.deletionStore()
+            sdk.clearDeletionIndex()
+            XCTAssertFalse(before === sdk.deletionStore())
+        }
+    }
+
     // MARK: - SDK
 
     func testOnlyAGoodQueryInThisProcessCountsAsReported() {

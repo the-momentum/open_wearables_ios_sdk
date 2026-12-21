@@ -1616,6 +1616,7 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 completion(nil)
                 return
             }
+            self.enqueueDeletions(type: type, objects: deletedObjects)
             
             // Deleted objects count against the query limit too. Ignoring them made
             // the recursion stop early with an anchor that wasn't fully advanced.

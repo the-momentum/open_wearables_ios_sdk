@@ -196,6 +196,8 @@ internal final class DeletionIndexStore {
     private var dirty: Set<String> = []
     private var pending: [String: Set<UUID>]?
     private var pendingUnsaved = false
+    /// After `clear()` a late callback must not write the files back.
+    private var closed = false
 
     init(directory: URL) {
         self.directory = directory
@@ -244,6 +246,7 @@ internal final class DeletionIndexStore {
 
     func flush() {
         lock.lock(); defer { lock.unlock() }
+        guard !closed else { return }
         if pendingUnsaved, let value = pending { savePending(value) }
         guard !dirty.isEmpty else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -281,6 +284,7 @@ internal final class DeletionIndexStore {
     @discardableResult
     private func savePending(_ value: [String: Set<UUID>]) -> Bool {
         pending = value
+        if closed { pendingUnsaved = false; return true }
         let encoded = value.filter { !$0.value.isEmpty }.mapValues { $0.map(\.uuidString).sorted() }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         pendingUnsaved = (try? JSONEncoder().encode(encoded).write(to: pendingURL, options: .atomic)) == nil
@@ -328,6 +332,7 @@ internal final class DeletionIndexStore {
         states.removeAll()
         dirty.removeAll()
         pending = nil
+        closed = true
         try? FileManager.default.removeItem(at: directory)
     }
 }

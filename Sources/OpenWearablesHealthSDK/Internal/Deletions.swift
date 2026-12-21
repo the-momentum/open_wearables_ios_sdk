@@ -45,6 +45,7 @@ extension OpenWearablesHealthSDK {
     internal func clearDeletionIndex() {
         deletionStore().clear()
         deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
+        deletionStoreCache = nil
         deletionQuerySucceededTypes.removeAll()
     }
 
@@ -394,6 +395,7 @@ extension OpenWearablesHealthSDK {
             run.store.update(type.identifier, targetDay: self.deletionTargetDay()) { state in
                 state.rebuildDay(day, ids: samples.map(\.uuid), today: today)
             }
+            self.setDeletionQuerySucceeded(type, false)
             run.daysRebuilt += 1
             self.rebuildDays(run, days: days, index: index + 1, completion: completion)
         }
