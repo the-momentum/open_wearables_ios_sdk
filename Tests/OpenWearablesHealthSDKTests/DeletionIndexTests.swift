@@ -144,6 +144,128 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertEqual(DeletionIndexState.capacity(forSamples: 0, day: 18, today: 20), 32)
     }
 
+    // MARK: - Exact counts
+
+    func testNewSyncedIdsKeepTheCountExact() {
+        var bloom = DayBloom(capacity: 1000)
+        (0..<10).forEach { _ in bloom.insertUnchecked(UUID()) }
+
+        XCTAssertTrue(bloom.exact)
+        XCTAssertEqual(bloom.count, 10)
+    }
+
+    func testAnIdSentAgainMakesTheCountInexact() {
+        var bloom = DayBloom(capacity: 1000)
+        let id = UUID()
+        bloom.insert(id)
+
+        bloom.insertUnchecked(id)
+
+        XCTAssertFalse(bloom.exact)
+    }
+
+    func testAFilterSavedWithoutExactnessReadsBackInexact() throws {
+        var bloom = DayBloom(capacity: 50)
+        bloom.insert(UUID())
+        let data = try PropertyListEncoder().encode(bloom)
+        var plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        plist["exact"] = nil
+        let old = try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+
+        XCTAssertFalse(try PropertyListDecoder().decode(DayBloom.self, from: old).exact)
+    }
+
+    func testADayWithNothingMissingIsClean() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let ids = [UUID(), UUID()]
+        state.replaceDay(12, ids: ids, today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: ids, addedSinceSync: []), .clean)
+    }
+
+    func testADayCountsWhatIsMissing() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let ids = [UUID(), UUID(), UUID()]
+        state.replaceDay(12, ids: ids, today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: [ids[0]], addedSinceSync: []), .missing(2))
+    }
+
+    func testASampleAddedSinceTheSyncDoesNotHideADeletion() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let deleted = UUID()
+        let kept = UUID()
+        let added = UUID()
+        state.replaceDay(12, ids: [deleted, kept], today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: [kept, added], addedSinceSync: [added]), .missing(1))
+    }
+
+    func testADayIsUnknownWithoutTheChangesSinceTheSync() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let ids = [UUID()]
+        state.replaceDay(12, ids: ids, today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: ids, addedSinceSync: nil), .unknown)
+    }
+
+    func testADayWithAnIdSentAgainIsUnknown() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let id = UUID()
+        state.replaceDay(12, ids: [id], today: 20)
+
+        state.insert(id, day: 12, today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: [id], addedSinceSync: []), .unknown)
+    }
+
+    func testARebuiltDayIsUnknownWhileItKeepsItsOldFilter() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let kept = UUID()
+        state.replaceDay(12, ids: [UUID(), kept], today: 20)
+        state.rebuildDay(12, ids: [kept], today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: [kept], addedSinceSync: []), .unknown)
+    }
+
+    func testADayHoldingMoreThanItsFilterKnowsIsUnknown() {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        let id = UUID()
+        state.replaceDay(12, ids: [id], today: 20)
+
+        XCTAssertEqual(state.check(day: 12, present: [id, UUID()], addedSinceSync: []), .unknown)
+    }
+
+    // MARK: - Resolution progress
+
+    func testNewDeletionsKeepWhatIsAccountedButCheckDaysAgain() {
+        let first: Set<UUID> = [UUID(), UUID()]
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        state.progress = DeletionProgress(accounted: 1, checkedDays: [12, 13], pendingKey: DeletionProgress.key(first))
+
+        XCTAssertEqual(state.progress(for: first).checkedDays, [12, 13])
+        let grown = state.progress(for: first.union([UUID()]))
+        XCTAssertEqual(grown.accounted, 1)
+        XCTAssertEqual(grown.checkedDays, [])
+    }
+
+    func testMoreAccountedThanPendingStartsOver() {
+        let ids: Set<UUID> = [UUID()]
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        state.progress = DeletionProgress(accounted: 2, checkedDays: [12], pendingKey: DeletionProgress.key(ids))
+
+        XCTAssertEqual(state.progress(for: ids), DeletionProgress(pendingKey: DeletionProgress.key(ids)))
+    }
+
+    func testProgressSurvivesEncoding() throws {
+        var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
+        state.progress = DeletionProgress(accounted: 3, checkedDays: [12], pendingKey: 7)
+
+        let data = try PropertyListEncoder().encode(state)
+
+        XCTAssertEqual(try PropertyListDecoder().decode(DeletionIndexState.self, from: data), state)
+    }
+
     func testMovingTheTargetForwardDropsOlderDays() {
         var state = DeletionIndexState(frontierDay: 10, targetDay: 10)
         state.replaceDay(10, ids: [UUID()], today: 20)

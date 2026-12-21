@@ -6,6 +6,8 @@ internal struct DayBloom: Equatable {
     let hashCount: Int
     let capacity: Int
     private(set) var count: Int
+    /// `count` is exactly the number of distinct ids in the filter; an id that may already be in it ends that.
+    private(set) var exact: Bool
 
     init(capacity: Int, falsePositiveRate: Double = 0.01) {
         let n = Double(max(capacity, 1))
@@ -14,14 +16,22 @@ internal struct DayBloom: Equatable {
         self.hashCount = max(1, Int((Double(m) / n * log(2.0)).rounded()))
         self.capacity = max(capacity, 1)
         self.count = 0
+        self.exact = true
     }
 
     var bitCount: Int { bits.count * 8 }
     var isOverfull: Bool { count > capacity }
 
+    /// For an id known not to be in the filter yet.
     mutating func insert(_ id: UUID) {
         for i in positions(id) { bits[i >> 3] |= UInt8(1) << UInt8(i & 7) }
         count += 1
+    }
+
+    /// For an id that may already be in the filter: a sample sent again, or read by the build before its sync.
+    mutating func insertUnchecked(_ id: UUID) {
+        if mightContain(id) { exact = false }
+        insert(id)
     }
 
     func mightContain(_ id: UUID) -> Bool {
@@ -51,7 +61,7 @@ internal struct DayBloom: Equatable {
 }
 
 extension DayBloom: Codable {
-    private enum CodingKeys: String, CodingKey { case bits, hashCount, capacity, count }
+    private enum CodingKeys: String, CodingKey { case bits, hashCount, capacity, count, exact }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -59,6 +69,7 @@ extension DayBloom: Codable {
         hashCount = try c.decode(Int.self, forKey: .hashCount)
         capacity = try c.decode(Int.self, forKey: .capacity)
         count = try c.decode(Int.self, forKey: .count)
+        exact = try c.decodeIfPresent(Bool.self, forKey: .exact) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -67,6 +78,7 @@ extension DayBloom: Codable {
         try c.encode(hashCount, forKey: .hashCount)
         try c.encode(capacity, forKey: .capacity)
         try c.encode(count, forKey: .count)
+        try c.encode(exact, forKey: .exact)
     }
 }
 
@@ -78,6 +90,7 @@ internal struct DeletionIndexState: Codable, Equatable {
     var targetDay: Int
     /// What rebuilt days held before, until the deletions reported since are resolved.
     var retired: [Int: DayBloom]?
+    var progress: DeletionProgress?
 
     var isReady: Bool { frontierDay.map { $0 <= targetDay } ?? false }
 
@@ -100,7 +113,7 @@ internal struct DeletionIndexState: Codable, Equatable {
         if days[day] == nil {
             days[day] = DayBloom(capacity: DeletionIndexState.capacity(forSamples: 0, day: day, today: today))
         }
-        days[day]?.insert(id)
+        days[day]?.insertUnchecked(id)
     }
 
     mutating func replaceDay(_ day: Int, ids: [UUID], today: Int) {
@@ -127,6 +140,45 @@ internal struct DeletionIndexState: Codable, Equatable {
     }
 
     var byteCount: Int { (Array(days.values) + Array((retired ?? [:]).values)).reduce(0) { $0 + $1.bits.count } }
+
+    /// Compares a day read from HealthKit with its filter. `addedSinceSync` comes from a query run after the read,
+    /// so every sample the read saw that the filter can't hold yet is in it.
+    func check(day: Int, present: [UUID], addedSinceSync: Set<UUID>?) -> DayCheck {
+        guard let added = addedSinceSync, retired?[day] == nil, days[day]?.exact ?? true else { return .unknown }
+        let kept = present.filter { !added.contains($0) }.count
+        let missing = (days[day]?.count ?? 0) - kept
+        if missing < 0 { return .unknown }
+        return missing == 0 ? .clean : .missing(missing)
+    }
+
+    /// Progress kept for `ids`; checked days count only for the deletions they were checked for.
+    func progress(for ids: Set<UUID>) -> DeletionProgress {
+        let key = DeletionProgress.key(ids)
+        guard var progress = progress, progress.accounted <= ids.count else { return DeletionProgress(pendingKey: key) }
+        if progress.pendingKey != key {
+            progress.pendingKey = key
+            progress.checkedDays = []
+        }
+        return progress
+    }
+}
+
+internal enum DayCheck: Equatable {
+    case clean
+    case missing(Int)
+    case unknown
+}
+
+/// Resolution of the pending deletions of one type. `accounted` counts samples found missing from exact filters;
+/// each of them was reported deleted, so once it equals the pending count every deletion had its day resent.
+internal struct DeletionProgress: Codable, Equatable {
+    var accounted = 0
+    var checkedDays: Set<Int> = []
+    var pendingKey: UInt64
+
+    static func key(_ ids: Set<UUID>) -> UInt64 {
+        ids.reduce(UInt64(ids.count)) { $0 ^ DayBloom.hashes($1).0 }
+    }
 }
 
 internal enum DeletionDay {
