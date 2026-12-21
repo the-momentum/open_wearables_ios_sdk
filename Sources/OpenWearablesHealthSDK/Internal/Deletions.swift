@@ -30,19 +30,27 @@ extension OpenWearablesHealthSDK {
         return store
     }
 
-    /// Types whose last anchored query failed: their deletions since the last good query are not known yet.
-    internal func setDeletionQueryFailed(_ type: HKSampleType, _ failed: Bool) {
-        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
-        if failed { deletionQueryFailedTypes.insert(type.identifier) } else { deletionQueryFailedTypes.remove(type.identifier) }
+    private func deletionQueryFailedKey(_ typeIdentifier: String) -> String {
+        "deletionQueryFailed.\(userKey()).\(typeIdentifier)"
     }
 
-    private func deletionQueryFailed(_ type: HKSampleType) -> Bool {
-        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
-        return deletionQueryFailedTypes.contains(type.identifier)
+    /// Marks a type whose last anchored query failed: its deletions since the last good query are not known yet.
+    /// Kept across restarts, like the anchor it belongs to.
+    internal func setDeletionQueryFailed(_ type: HKSampleType, _ failed: Bool) {
+        if failed {
+            defaults.set(true, forKey: deletionQueryFailedKey(type.identifier))
+        } else {
+            defaults.removeObject(forKey: deletionQueryFailedKey(type.identifier))
+        }
+    }
+
+    internal func deletionQueryFailed(_ type: HKSampleType) -> Bool {
+        defaults.bool(forKey: deletionQueryFailedKey(type.identifier))
     }
 
     internal func clearDeletionIndex() {
         deletionStore().clear()
+        trackedTypes.forEach { defaults.removeObject(forKey: deletionQueryFailedKey($0.identifier)) }
     }
 
     internal func deletionTargetDay(now: Date = Date()) -> Int {

@@ -161,7 +161,6 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     internal var recordsPerChunk: Int = 2000
     internal var deletionStoreCache: DeletionIndexStore?
     internal let deletionStoreLock = NSLock()
-    internal var deletionQueryFailedTypes: Set<String> = []
     
     // Debouncing
     private var pendingSyncWorkItem: DispatchWorkItem?
@@ -911,7 +910,11 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 self.runDeletionMaintenance(
                     types: queryableTypes, endpoint: endpoint, generation: generation, trigger: trigger
                 ) {
-                    guard !self.isSyncCancelled(generation: generation) else { completion(); return }
+                    guard !self.isSyncCancelled(generation: generation) else {
+                        self.finishSync(generation: generation)
+                        completion()
+                        return
+                    }
                     self.finalizeSyncState()
                     finish()
                 }

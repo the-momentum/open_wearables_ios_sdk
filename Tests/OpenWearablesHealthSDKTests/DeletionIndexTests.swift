@@ -413,6 +413,20 @@ final class DeletionIndexTests: XCTestCase {
 
     // MARK: - SDK
 
+    func testAFailedQueryMarkOutlivesTheProcess() {
+        withIsolatedSDK { sdk, _ in
+            let type = HKQuantityType.quantityType(forIdentifier: .heartRate)!
+            sdk.setDeletionQueryFailed(type, true)
+            defer { sdk.setDeletionQueryFailed(type, false) }
+
+            let reopened = UserDefaults(suiteName: "com.openwearables.healthsdk.state")!
+            XCTAssertTrue(reopened.bool(forKey: "deletionQueryFailed.\(sdk.userKey()).\(type.identifier)"))
+
+            sdk.setDeletionQueryFailed(type, false)
+            XCTAssertFalse(sdk.deletionQueryFailed(type))
+        }
+    }
+
     func testOnlySeriesTypesReplaceDays() {
         XCTAssertTrue(OpenWearablesHealthSDK.replacesDaysOnDeletion(HKQuantityType.quantityType(forIdentifier: .heartRate)!))
         XCTAssertTrue(OpenWearablesHealthSDK.replacesDaysOnDeletion(HKQuantityType.quantityType(forIdentifier: .stepCount)!))
