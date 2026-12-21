@@ -305,6 +305,13 @@ internal final class DeletionIndexStore {
         savePending(value)
     }
 
+    /// Writes deletions held only in memory; false while they still can't be saved.
+    func savePendingIfUnsaved() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard pendingUnsaved, let value = pending else { return true }
+        return savePending(value)
+    }
+
     /// Pending deletions held only in memory, lost if the app is killed before a write succeeds.
     func unsavedPendingCount() -> Int {
         lock.lock(); defer { lock.unlock() }

@@ -21,7 +21,12 @@ extension OpenWearablesHealthSDK {
         return "anchor.\(userKey).\(typeIdentifier)"
     }
 
+    /// Held back while reported deletions are only in memory: a saved anchor would never report them again.
     internal func saveAnchorData(_ data: Data, typeIdentifier: String, userKey: String) {
+        guard deletionStore().savePendingIfUnsaved() else {
+            logDiagnostic("\(shortTypeName(typeIdentifier)): anchor not saved, deletions are not on disk yet")
+            return
+        }
         defaults.set(data, forKey: anchorKey(typeIdentifier: typeIdentifier, userKey: userKey))
     }
 

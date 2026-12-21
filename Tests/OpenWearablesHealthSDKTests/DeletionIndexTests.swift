@@ -370,6 +370,20 @@ final class DeletionIndexTests: XCTestCase {
         XCTAssertEqual(DeletionIndexStore(directory: directory).pendingDeletions()["HKQuantityTypeIdentifierStepCount"], [id])
     }
 
+    func testUnsavedDeletionsReportWhetherTheyReachedDisk() throws {
+        let directory = temporaryDirectory()
+        try Data().write(to: directory)
+        let store = DeletionIndexStore(directory: directory)
+        store.addPending("HKQuantityTypeIdentifierStepCount", ids: [UUID()])
+
+        XCTAssertFalse(store.savePendingIfUnsaved())
+
+        try FileManager.default.removeItem(at: directory)
+
+        XCTAssertTrue(store.savePendingIfUnsaved())
+        XCTAssertEqual(store.unsavedPendingCount(), 0)
+    }
+
     func testAFailedFlushIsRetried() throws {
         let directory = temporaryDirectory()
         try Data().write(to: directory)

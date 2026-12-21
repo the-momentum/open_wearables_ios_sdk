@@ -30,6 +30,17 @@ extension OpenWearablesHealthSDK {
         return store
     }
 
+    /// Types whose last anchored query failed: their deletions since the last good query are not known yet.
+    internal func setDeletionQueryFailed(_ type: HKSampleType, _ failed: Bool) {
+        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
+        if failed { deletionQueryFailedTypes.insert(type.identifier) } else { deletionQueryFailedTypes.remove(type.identifier) }
+    }
+
+    private func deletionQueryFailed(_ type: HKSampleType) -> Bool {
+        deletionStoreLock.lock(); defer { deletionStoreLock.unlock() }
+        return deletionQueryFailedTypes.contains(type.identifier)
+    }
+
     internal func clearDeletionIndex() {
         deletionStore().clear()
     }
@@ -243,6 +254,7 @@ extension OpenWearablesHealthSDK {
                     next()
                     return
                 }
+                guard self.hasMaintenanceTime(run) else { next(); return }
                 let target = self.deletionTargetDay()
                 let ids = samples.map(\.uuid)
                 let check = store.state(typeId, targetDay: target).check(day: day, present: ids, addedSinceSync: changes?.added)
@@ -357,7 +369,7 @@ extension OpenWearablesHealthSDK {
         let overfull = run.types.flatMap { type -> [(HKSampleType, Int)] in
             var state = store.state(type.identifier, targetDay: target)
             let ids = pending[type.identifier] ?? []
-            if ids.isEmpty, state.retired != nil {
+            if ids.isEmpty, state.retired != nil, !deletionQueryFailed(type) {
                 store.update(type.identifier, targetDay: target) { $0.retired = nil }
                 state.retired = nil
             }
