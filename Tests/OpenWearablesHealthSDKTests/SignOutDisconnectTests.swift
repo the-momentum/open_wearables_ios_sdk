@@ -74,4 +74,31 @@ final class SignOutDisconnectTests: XCTestCase {
             XCTAssertFalse(waitUntil(timeout: 1) { !StubURLProtocol.requests.isEmpty })
         }
     }
+
+    func testDisconnectCallbackObservesResponseAfterLocalCleanup() {
+        for status in [204, 401] {
+            withIsolatedSDK { sdk, _ in
+                StubURLProtocol.install { _ in .status(status) }
+                let done = expectation(description: "disconnect HTTP \(status)")
+                sdk.signOut { confirmed in
+                    XCTAssertFalse(sdk.isSessionValid)
+                    XCTAssertEqual(confirmed, status == 204)
+                    done.fulfill()
+                }
+                XCTAssertFalse(sdk.isSessionValid)
+                wait(for: [done], timeout: 3)
+                XCTAssertEqual(disconnectRequests().count, 1)
+            }
+        }
+    }
+
+    func testDisconnectCallbackWithoutSession() {
+        withIsolatedSDK { sdk, _ in
+            OpenWearablesHealthSdkKeychain.clearAll()
+            var result: Bool?
+            sdk.signOut { result = $0 }
+            XCTAssertEqual(result, false)
+            XCTAssertTrue(disconnectRequests().isEmpty)
+        }
+    }
 }
