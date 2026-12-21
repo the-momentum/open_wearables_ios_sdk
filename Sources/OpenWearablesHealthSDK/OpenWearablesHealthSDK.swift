@@ -1592,10 +1592,10 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
     
     private func captureCurrentAnchor(for type: HKSampleType, completion: @escaping (HKQueryAnchor?) -> Void) {
         logMessage("  \(shortTypeName(type.identifier)): saving anchor...")
-        captureAnchorStep(type: type, anchor: nil, limit: 10000, completion: completion)
+        captureAnchorStep(type: type, anchor: nil, limit: 10000, store: deletionStore(), completion: completion)
     }
     
-    private func captureAnchorStep(type: HKSampleType, anchor: HKQueryAnchor?, limit: Int, completion: @escaping (HKQueryAnchor?) -> Void) {
+    private func captureAnchorStep(type: HKSampleType, anchor: HKQueryAnchor?, limit: Int, store: DeletionIndexStore, completion: @escaping (HKQueryAnchor?) -> Void) {
         let syncPredicate: NSPredicate? = {
             guard let start = syncStartDate() else { return nil }
             return HKQuery.predicateForSamples(withStart: start, end: nil, options: [])
@@ -1616,13 +1616,13 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                 completion(nil)
                 return
             }
-            self.enqueueDeletions(type: type, objects: deletedObjects)
+            self.enqueueDeletions(type: type, objects: deletedObjects, store: store)
             
             // Deleted objects count against the query limit too. Ignoring them made
             // the recursion stop early with an anchor that wasn't fully advanced.
             let count = (samples?.count ?? 0) + (deletedObjects?.count ?? 0)
             if count >= limit {
-                self.captureAnchorStep(type: type, anchor: newAnchor, limit: limit, completion: completion)
+                self.captureAnchorStep(type: type, anchor: newAnchor, limit: limit, store: store, completion: completion)
             } else {
                 completion(newAnchor)
             }

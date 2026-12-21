@@ -56,9 +56,9 @@ extension OpenWearablesHealthSDK {
     }
 
     /// A deletion that can't be written stays in memory until a later write succeeds; the sync goes on.
-    internal func enqueueDeletions(type: HKSampleType, objects: [HKDeletedObject]?) {
+    internal func enqueueDeletions(type: HKSampleType, objects: [HKDeletedObject]?, store: DeletionIndexStore? = nil) {
         guard OpenWearablesHealthSDK.replacesDaysOnDeletion(type), let objects = objects, !objects.isEmpty else { return }
-        if !deletionStore().addPending(type.identifier, ids: objects.map(\.uuid)) {
+        if !(store ?? deletionStore()).addPending(type.identifier, ids: objects.map(\.uuid)) {
             logDiagnostic("\(shortTypeName(type.identifier)): could not save \(objects.count) deletions, kept in memory")
         }
     }
@@ -371,12 +371,8 @@ extension OpenWearablesHealthSDK {
         let target = deletionTargetDay()
         let pending = store.pendingDeletions()
         let overfull = run.types.flatMap { type -> [(HKSampleType, Int)] in
-            var state = store.state(type.identifier, targetDay: target)
             let ids = pending[type.identifier] ?? []
-            if ids.isEmpty, state.retired != nil, deletionQuerySucceeded(type) {
-                store.update(type.identifier, targetDay: target) { $0.retired = nil }
-                state.retired = nil
-            }
+            let state = releaseRetiredIfReported(type, store: store, targetDay: target, hasPending: !ids.isEmpty)
             let owed = Set(ids.flatMap { state.days(containing: $0) })
             return state.days
                 .filter { $0.value.isOverfull && !owed.contains($0.key) && state.retired?[$0.key] == nil }
@@ -385,17 +381,31 @@ extension OpenWearablesHealthSDK {
         rebuildDays(run, days: overfull, index: 0, completion: completion)
     }
 
+    /// Drops the filters kept from before a rebuild once a query after it has reported every deletion.
+    internal func releaseRetiredIfReported(_ type: HKSampleType, store: DeletionIndexStore, targetDay: Int, hasPending: Bool) -> DeletionIndexState {
+        var state = store.state(type.identifier, targetDay: targetDay)
+        if !hasPending, state.retired != nil, deletionQuerySucceeded(type) {
+            store.update(type.identifier, targetDay: targetDay) { $0.retired = nil }
+            state.retired = nil
+        }
+        return state
+    }
+
+    internal func storeRebuiltDay(_ type: HKSampleType, day: Int, ids: [UUID], store: DeletionIndexStore) {
+        let today = DeletionDay.number(Date())
+        store.update(type.identifier, targetDay: deletionTargetDay()) { state in
+            state.rebuildDay(day, ids: ids, today: today)
+        }
+        setDeletionQuerySucceeded(type, false)
+    }
+
     private func rebuildDays(_ run: MaintenanceRun, days: [(HKSampleType, Int)], index: Int, completion: @escaping () -> Void) {
         guard index < days.count, hasMaintenanceTime(run) else { completion(); return }
         let (type, day) = days[index]
         readSamples(type: type, from: DeletionDay.start(day), to: DeletionDay.start(day + 1)) { [weak self] samples in
             guard let self = self else { completion(); return }
             guard !self.isSyncCancelled(generation: run.generation), let samples = samples else { completion(); return }
-            let today = DeletionDay.number(Date())
-            run.store.update(type.identifier, targetDay: self.deletionTargetDay()) { state in
-                state.rebuildDay(day, ids: samples.map(\.uuid), today: today)
-            }
-            self.setDeletionQuerySucceeded(type, false)
+            self.storeRebuiltDay(type, day: day, ids: samples.map(\.uuid), store: run.store)
             run.daysRebuilt += 1
             self.rebuildDays(run, days: days, index: index + 1, completion: completion)
         }

@@ -448,6 +448,32 @@ final class DeletionIndexTests: XCTestCase {
         }
     }
 
+    func testRetiredFiltersWaitForAGoodQueryAfterTheRebuild() {
+        withIsolatedSDK { sdk, _ in
+            let type = HKQuantityType.quantityType(forIdentifier: .heartRate)!
+            sdk.clearDeletionIndex()
+            let store = sdk.deletionStore()
+            let target = sdk.deletionTargetDay()
+            let day = DeletionDay.number(Date())
+            store.update(type.identifier, targetDay: target) { state in
+                state.frontierDay = target
+                state.insert(UUID(), day: day, today: day)
+            }
+            sdk.setDeletionQuerySucceeded(type, true)
+
+            sdk.storeRebuiltDay(type, day: day, ids: [UUID()], store: store)
+            XCTAssertNotNil(sdk.releaseRetiredIfReported(type, store: store, targetDay: target, hasPending: false).retired?[day])
+
+            store.flush()
+            let restarted = DeletionIndexStore(directory: store.directory)
+            XCTAssertNotNil(sdk.releaseRetiredIfReported(type, store: restarted, targetDay: target, hasPending: false).retired?[day])
+
+            sdk.setDeletionQuerySucceeded(type, true)
+            XCTAssertNotNil(sdk.releaseRetiredIfReported(type, store: restarted, targetDay: target, hasPending: true).retired?[day])
+            XCTAssertNil(sdk.releaseRetiredIfReported(type, store: restarted, targetDay: target, hasPending: false).retired)
+        }
+    }
+
     func testOnlySeriesTypesReplaceDays() {
         XCTAssertTrue(OpenWearablesHealthSDK.replacesDaysOnDeletion(HKQuantityType.quantityType(forIdentifier: .heartRate)!))
         XCTAssertTrue(OpenWearablesHealthSDK.replacesDaysOnDeletion(HKQuantityType.quantityType(forIdentifier: .stepCount)!))
