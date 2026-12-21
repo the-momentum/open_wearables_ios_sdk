@@ -118,6 +118,26 @@ extension OpenWearablesHealthSDK {
         sendLogRequest(endpoint: endpoint, credential: credential, body: body) { }
     }
 
+    // MARK: - Deletions without a day (fire-and-forget)
+
+    /// Deletions dropped because no day filter held their id: the server keeps those samples.
+    internal func sendDeletionsNotFoundLog(_ counts: [String: Int], completion: @escaping () -> Void = {}) {
+        guard let endpoint = logsEndpoint, let credential = authCredential, !counts.isEmpty else {
+            completion()
+            return
+        }
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let events: [[String: Any]] = counts.keys.sorted().map {
+            ["eventType": "deletions_not_found", "timestamp": timestamp, "dataType": $0, "count": counts[$0]!]
+        }
+        let body: [String: Any] = [
+            "sdkVersion": OpenWearablesHealthSDK.sdkVersion,
+            "provider": "apple",
+            "events": events
+        ]
+        sendLogRequest(endpoint: endpoint, credential: credential, body: body, completion: completion)
+    }
+
     // MARK: - Helper: fire end log when a type finishes during full export
 
     internal func fireTypeCompletedLog(_ typeIdentifier: String) {

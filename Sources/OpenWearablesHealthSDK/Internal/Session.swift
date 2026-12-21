@@ -91,7 +91,7 @@ extension OpenWearablesHealthSDK {
         
         progress.sentCount += sentInChunk
         progress.isComplete = isComplete
-        if let anchorData = anchorData {
+        if let anchorData = anchorData, deletionStore().savePendingIfUnsaved() {
             progress.pendingAnchorData = anchorData
         }
         if let olderThan = olderThan {
