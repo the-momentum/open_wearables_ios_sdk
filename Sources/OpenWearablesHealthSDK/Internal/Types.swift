@@ -458,6 +458,7 @@ extension OpenWearablesHealthSDK {
     /// query sends them with `parentId`, in this round or another one.
     internal func buildCombinedPayload(
         samples: [HKSample],
+        deletions: [[String: String]] = [],
         knownFoodChildIds: Set<UUID> = [],
         workoutRoutes: [UUID: [CLLocation]] = [:]
     ) -> [String: Any] {
@@ -507,15 +508,19 @@ extension OpenWearablesHealthSDK {
             }
         }
         
+        var data: [String: Any] = [
+            "workouts": workouts,
+            "records": records,
+            "sleep": sleep
+        ]
+        if !deletions.isEmpty {
+            data["deletions"] = deletions
+        }
         var payload: [String: Any] = [
             "provider": "apple",
             "sdkVersion": OpenWearablesHealthSDK.sdkVersion,
             "syncTimestamp": dateFormatter.string(from: Date()),
-            "data": [
-                "workouts": workouts,
-                "records": records,
-                "sleep": sleep
-            ]
+            "data": data
         ]
         // Backend already reads these (`body.get`); without them the batch is treated as
         // a session-less live upload and cannot be joined to the SyncRun the logs open.
