@@ -47,6 +47,7 @@ extension OpenWearablesHealthSDK {
             defaults.removeObject(forKey: anchorKey(for: t))
         }
         defaults.set(false, forKey: fullDoneKey())
+        defaults.removeObject(forKey: sentSleepSessionsKey())
     }
 
     // MARK: - Initial sync

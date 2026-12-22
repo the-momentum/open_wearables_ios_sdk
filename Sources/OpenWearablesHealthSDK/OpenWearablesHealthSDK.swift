@@ -947,6 +947,8 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
         var olderThanCursors: [String: Date] = [:]
         var anchorCursors: [String: HKQueryAnchor] = [:]
         var completedTypes: Set<String> = []
+        /// Watch sleep sessions sent in this run, so a later round does not send them again.
+        var sentSleepSessions: Set<String> = []
         /// Sync run this state belongs to, so late callbacks can tell whether they are stale.
         let generation: Int
         /// Whether the caller already knows it runs in the background (BG tasks do).
@@ -1132,61 +1134,82 @@ public final class OpenWearablesHealthSDK: NSObject, URLSessionDelegate, URLSess
                         return
                     }
 
-                    let payload = self.buildCombinedPayload(
-                        samples: allSamples, knownFoodChildIds: knownFoodChildIds, workoutRoutes: workoutRoutes
-                    )
-                    // The actual app state, not `declaredBackground`: observer and resume
-                    // syncs are declared foreground but usually run while suspended.
-                    let syncContext = SyncRequestContext(
-                        inBackground: self.backgroundTimeRemainingIfInBackground() != nil,
-                        trigger: rrState.trigger
-                    )
-
-                    self.uploadCombinedPayload(
-                        payload: payload, endpoint: endpoint, credential: freshCredential,
-                        generation: rrState.generation, syncContext: syncContext
-                    ) { [weak self] sendSuccess in
+                    let alreadySent = rrState.sentSleepSessions.union(self.sentSleepSessionKeys())
+                    self.expandWatchSleepSessions(in: allSamples, alreadySent: alreadySent) { [weak self] sleepRound in
                         guard let self = self else { completion(false); return }
-                        if !sendSuccess { completion(false); return }
                         if self.isSyncCancelled(generation: rrState.generation) {
                             completion(false)
                             return
                         }
 
-                        // Phase 3: Update progress for all types that had data
-                        for result in withData {
-                            self.recordSyncedSamples(type: result.type, samples: result.samples)
-                            if fullExport {
-                                self.updateTypeProgress(
-                                    typeIdentifier: result.type.identifier, sentInChunk: result.count,
-                                    isComplete: false, anchorData: nil, olderThan: result.nextOlderThan
-                                )
-                            } else {
-                                self.updateTypeProgress(
-                                    typeIdentifier: result.type.identifier, sentInChunk: result.count,
-                                    isComplete: result.isDone, anchorData: result.anchorData
-                                )
-                                if result.isDone {
-                                    rrState.completedTypes.insert(result.type.identifier)
+                        let finishRound: () -> Void = {
+                            // Phase 3: Update progress for all types that had data
+                            for result in withData {
+                                self.recordSyncedSamples(type: result.type, samples: result.samples)
+                                if fullExport {
+                                    self.updateTypeProgress(
+                                        typeIdentifier: result.type.identifier, sentInChunk: result.count,
+                                        isComplete: false, anchorData: nil, olderThan: result.nextOlderThan
+                                    )
+                                } else {
+                                    self.updateTypeProgress(
+                                        typeIdentifier: result.type.identifier, sentInChunk: result.count,
+                                        isComplete: result.isDone, anchorData: result.anchorData
+                                    )
+                                    if result.isDone {
+                                        rrState.completedTypes.insert(result.type.identifier)
+                                    }
                                 }
                             }
-                        }
 
-                        // Phase 4: For full export, capture anchors for done types
-                        let fullExportDone = withData.filter { $0.isDone }.map { $0.type } + doneTypesForAnchorCapture.filter { t in !withData.contains(where: { $0.type == t }) }
-                        if fullExport && !fullExportDone.isEmpty {
-                            self.captureAnchorsForDoneTypes(types: fullExportDone, index: 0, rrState: rrState) { captureOk in
-                                guard captureOk else { completion(false); return }
+                            // Phase 4: For full export, capture anchors for done types
+                            let fullExportDone = withData.filter { $0.isDone }.map { $0.type } + doneTypesForAnchorCapture.filter { t in !withData.contains(where: { $0.type == t }) }
+                            if fullExport && !fullExportDone.isEmpty {
+                                self.captureAnchorsForDoneTypes(types: fullExportDone, index: 0, rrState: rrState) { captureOk in
+                                    guard captureOk else { completion(false); return }
+                                    self.processNextRound(
+                                        types: types, fullExport: fullExport, endpoint: endpoint,
+                                        rrState: rrState, completion: completion
+                                    )
+                                }
+                            } else {
                                 self.processNextRound(
                                     types: types, fullExport: fullExport, endpoint: endpoint,
                                     rrState: rrState, completion: completion
                                 )
                             }
-                        } else {
-                            self.processNextRound(
-                                types: types, fullExport: fullExport, endpoint: endpoint,
-                                rrState: rrState, completion: completion
-                            )
+                        }
+
+                        // Only sleep of sessions sent before: nothing to upload, the cursors still move on.
+                        if sleepRound.samples.isEmpty {
+                            finishRound()
+                            return
+                        }
+
+                        let payload = self.buildCombinedPayload(
+                            samples: sleepRound.samples, knownFoodChildIds: knownFoodChildIds,
+                            workoutRoutes: workoutRoutes, sleepParentIds: sleepRound.parentIds
+                        )
+                        // The actual app state, not `declaredBackground`: observer and resume
+                        // syncs are declared foreground but usually run while suspended.
+                        let syncContext = SyncRequestContext(
+                            inBackground: self.backgroundTimeRemainingIfInBackground() != nil,
+                            trigger: rrState.trigger
+                        )
+
+                        self.uploadCombinedPayload(
+                            payload: payload, endpoint: endpoint, credential: freshCredential,
+                            generation: rrState.generation, syncContext: syncContext
+                        ) { [weak self] sendSuccess in
+                            guard let self = self else { completion(false); return }
+                            if !sendSuccess { completion(false); return }
+                            if self.isSyncCancelled(generation: rrState.generation) {
+                                completion(false)
+                                return
+                            }
+                            rrState.sentSleepSessions.formUnion(sleepRound.sessions.keys)
+                            self.rememberSentSleepSessions(sleepRound.sessions)
+                            finishRound()
                         }
                     }
                 }

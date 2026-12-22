@@ -459,7 +459,8 @@ extension OpenWearablesHealthSDK {
     internal func buildCombinedPayload(
         samples: [HKSample],
         knownFoodChildIds: Set<UUID> = [],
-        workoutRoutes: [UUID: [CLLocation]] = [:]
+        workoutRoutes: [UUID: [CLLocation]] = [:],
+        sleepParentIds: [UUID: String] = [:]
     ) -> [String: Any] {
         var workouts: [[String: Any]] = []
         var records: [[String: Any]] = []
@@ -483,7 +484,7 @@ extension OpenWearablesHealthSDK {
                         records.append(_mapQuantityEfficient(q, dateFormatter: dateFormatter))
                     } else if let c = s as? HKCategorySample {
                         if c.categoryType.identifier == HKCategoryTypeIdentifier.sleepAnalysis.rawValue {
-                            sleep.append(_mapSleepEfficient(c, dateFormatter: dateFormatter))
+                            sleep.append(_mapSleepEfficient(c, parentId: sleepParentIds[c.uuid], dateFormatter: dateFormatter))
                         } else {
                             records.append(_mapCategoryEfficient(c, dateFormatter: dateFormatter))
                         }
@@ -960,10 +961,10 @@ extension OpenWearablesHealthSDK {
         ]
     }
 
-    private func _mapSleepEfficient(_ c: HKCategorySample, dateFormatter: ISO8601DateFormatter) -> [String: Any] {
+    private func _mapSleepEfficient(_ c: HKCategorySample, parentId: String?, dateFormatter: ISO8601DateFormatter) -> [String: Any] {
         return [
             "id": c.uuid.uuidString,
-            "parentId": NSNull(),
+            "parentId": parentId.map { $0 as Any } ?? NSNull(),
             "stage": _sleepStageString(c.value),
             "startDate": dateFormatter.string(from: c.startDate),
             "endDate": dateFormatter.string(from: c.endDate),
@@ -1228,7 +1229,7 @@ extension OpenWearablesHealthSDK {
     // MARK: - Source mapper (unified format)
     
     // Bundle id prefix of samples written by Apple's own devices (iPhone, Apple Watch)
-    private static let appleOwnSourcePrefix = "com.apple.health."
+    static let appleOwnSourcePrefix = "com.apple.health."
 
     private func _mapSource(_ sourceRevision: HKSourceRevision, device: HKDevice?) -> [String: Any] {
         // productType is the hardware the writer app ran on. It names the producing device only for

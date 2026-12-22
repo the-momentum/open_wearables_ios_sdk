@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* **Apple Watch sleep as whole sessions**: a round's Apple Watch sleep samples are sent together with the rest of their session, read from HealthKit, and every sample of the session carries the same `parentId` (the UUID of its first sample). Until now a background round carried only a few sleep samples, so a night reached the backend in pieces, sometimes hours apart. Samples of one writer more than 5 minutes apart are separate sessions. A session already sent in the last 14 days is not sent again when the rest of its samples come from the anchored query. Sleep from other writers (iPhone, third-party apps) is sent as before, without `parentId`. Open Wearables with the-momentum/open-wearables#TODO saves a session with `parentId` as soon as it arrives; older versions treat the samples as before.
+
 ## 0.17.0
 
 * **Deleted samples of series types**: each quantity type (food and water excluded) keeps a Bloom filter of its sample ids per UTC day for the last year, under Application Support. A deletion from the anchored query is looked up in the filters, and every matching day is read from HealthKit again and sent whole, with `data.replaceRanges` (`type`, `start`, `end`) telling the backend which range the batch replaces. Deletions wait on disk until their day is sent. The filters are built after a completed sync, newest week first, in steps of at most 20 s in the foreground and 15 s in the background, and synced samples are added to the days already built. A deletion that arrives before its day is built cannot be matched and is dropped once the build is done. Open Wearables versions without range replacement ignore the field and only upsert the day again, so the deleted sample stays on the server.
