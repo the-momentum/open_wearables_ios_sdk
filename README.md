@@ -92,6 +92,20 @@ sdk.stopBackgroundSync()
 sdk.signOut()
 ```
 
+### Symptoms and health events
+
+HealthKit symptoms (`.headache`, `.fatigue`, `.nausea`, …) and health events (`.highHeartRateEvent`,
+`.irregularHeartRhythmEvent`, `.appleStandHour`, …) are requested like any other type:
+
+```swift
+sdk.requestAuthorization(types: [.headache, .fatigue, .highHeartRateEvent]) { granted in
+    // ...
+}
+```
+
+`.sleepApneaEvent` needs iOS 18.0+ and `.hypertensionEvent` needs iOS 26.2+ and an app built with
+Xcode 26.2 or later. Where a type is unavailable it is skipped. See `HealthDataType` for the full list.
+
 ## AppDelegate Setup
 
 Only needed when upgrading from a version before 0.14, so outbox items left on disk
