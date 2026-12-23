@@ -81,6 +81,61 @@ public enum HealthDataType: String, CaseIterable, Sendable {
     case bleedingAfterMenopause // iOS 27.0+
     case basalBodyTemperature
     
+    // Symptoms
+    case abdominalCramps
+    case acne
+    case appetiteChanges
+    case bladderIncontinence
+    case bloating
+    case breastPain
+    case chestTightnessOrPain
+    case chills
+    case constipation
+    case coughing
+    case diarrhea
+    case dizziness
+    case drySkin
+    case fainting
+    case fatigue
+    case fever
+    case generalizedBodyAche
+    case hairLoss
+    case headache
+    case heartburn
+    case hotFlashes
+    case lossOfSmell
+    case lossOfTaste
+    case lowerBackPain
+    case memoryLapse
+    case moodChanges
+    case nausea
+    case nightSweats
+    case pelvicPain
+    case rapidPoundingOrFlutteringHeartbeat
+    case runnyNose
+    case shortnessOfBreath
+    case sinusCongestion
+    case skippedHeartbeat
+    case sleepChanges
+    case soreThroat
+    case vaginalDryness
+    case vomiting
+    case wheezing
+
+    // Health Events
+    case appleStandHour
+    case appleWalkingSteadinessEvent
+    case environmentalAudioExposureEvent
+    case headphoneAudioExposureEvent
+    case highHeartRateEvent
+    case lowHeartRateEvent
+    case irregularHeartRhythmEvent
+    case lowCardioFitnessEvent
+    case handwashingEvent
+    case toothbrushingEvent
+    case sleepApneaEvent // iOS 18.0+
+    case hypertensionEvent // iOS 26.2+
+
     // Nutrition — HealthKit dietary quantity types (all 39)
     case dietaryEnergyConsumed
     case dietaryCarbohydrates
@@ -309,6 +364,118 @@ public enum HealthDataType: String, CaseIterable, Sendable {
             return nil
         case .basalBodyTemperature:
             return HKObjectType.quantityType(forIdentifier: .basalBodyTemperature)
+        case .abdominalCramps:
+            return HKObjectType.categoryType(forIdentifier: .abdominalCramps)
+        case .acne:
+            return HKObjectType.categoryType(forIdentifier: .acne)
+        case .appetiteChanges:
+            return HKObjectType.categoryType(forIdentifier: .appetiteChanges)
+        case .bladderIncontinence:
+            return HKObjectType.categoryType(forIdentifier: .bladderIncontinence)
+        case .bloating:
+            return HKObjectType.categoryType(forIdentifier: .bloating)
+        case .breastPain:
+            return HKObjectType.categoryType(forIdentifier: .breastPain)
+        case .chestTightnessOrPain:
+            return HKObjectType.categoryType(forIdentifier: .chestTightnessOrPain)
+        case .chills:
+            return HKObjectType.categoryType(forIdentifier: .chills)
+        case .constipation:
+            return HKObjectType.categoryType(forIdentifier: .constipation)
+        case .coughing:
+            return HKObjectType.categoryType(forIdentifier: .coughing)
+        case .diarrhea:
+            return HKObjectType.categoryType(forIdentifier: .diarrhea)
+        case .dizziness:
+            return HKObjectType.categoryType(forIdentifier: .dizziness)
+        case .drySkin:
+            return HKObjectType.categoryType(forIdentifier: .drySkin)
+        case .fainting:
+            return HKObjectType.categoryType(forIdentifier: .fainting)
+        case .fatigue:
+            return HKObjectType.categoryType(forIdentifier: .fatigue)
+        case .fever:
+            return HKObjectType.categoryType(forIdentifier: .fever)
+        case .generalizedBodyAche:
+            return HKObjectType.categoryType(forIdentifier: .generalizedBodyAche)
+        case .hairLoss:
+            return HKObjectType.categoryType(forIdentifier: .hairLoss)
+        case .headache:
+            return HKObjectType.categoryType(forIdentifier: .headache)
+        case .heartburn:
+            return HKObjectType.categoryType(forIdentifier: .heartburn)
+        case .hotFlashes:
+            return HKObjectType.categoryType(forIdentifier: .hotFlashes)
+        case .lossOfSmell:
+            return HKObjectType.categoryType(forIdentifier: .lossOfSmell)
+        case .lossOfTaste:
+            return HKObjectType.categoryType(forIdentifier: .lossOfTaste)
+        case .lowerBackPain:
+            return HKObjectType.categoryType(forIdentifier: .lowerBackPain)
+        case .memoryLapse:
+            return HKObjectType.categoryType(forIdentifier: .memoryLapse)
+        case .moodChanges:
+            return HKObjectType.categoryType(forIdentifier: .moodChanges)
+        case .nausea:
+            return HKObjectType.categoryType(forIdentifier: .nausea)
+        case .nightSweats:
+            return HKObjectType.categoryType(forIdentifier: .nightSweats)
+        case .pelvicPain:
+            return HKObjectType.categoryType(forIdentifier: .pelvicPain)
+        case .rapidPoundingOrFlutteringHeartbeat:
+            return HKObjectType.categoryType(forIdentifier: .rapidPoundingOrFlutteringHeartbeat)
+        case .runnyNose:
+            return HKObjectType.categoryType(forIdentifier: .runnyNose)
+        case .shortnessOfBreath:
+            return HKObjectType.categoryType(forIdentifier: .shortnessOfBreath)
+        case .sinusCongestion:
+            return HKObjectType.categoryType(forIdentifier: .sinusCongestion)
+        case .skippedHeartbeat:
+            return HKObjectType.categoryType(forIdentifier: .skippedHeartbeat)
+        case .sleepChanges:
+            return HKObjectType.categoryType(forIdentifier: .sleepChanges)
+        case .soreThroat:
+            return HKObjectType.categoryType(forIdentifier: .soreThroat)
+        case .vaginalDryness:
+            return HKObjectType.categoryType(forIdentifier: .vaginalDryness)
+        case .vomiting:
+            return HKObjectType.categoryType(forIdentifier: .vomiting)
+        case .wheezing:
+            return HKObjectType.categoryType(forIdentifier: .wheezing)
+        case .appleStandHour:
+            return HKObjectType.categoryType(forIdentifier: .appleStandHour)
+        case .appleWalkingSteadinessEvent:
+            return HKObjectType.categoryType(forIdentifier: .appleWalkingSteadinessEvent)
+        case .environmentalAudioExposureEvent:
+            return HKObjectType.categoryType(forIdentifier: .environmentalAudioExposureEvent)
+        case .headphoneAudioExposureEvent:
+            return HKObjectType.categoryType(forIdentifier: .headphoneAudioExposureEvent)
+        case .highHeartRateEvent:
+            return HKObjectType.categoryType(forIdentifier: .highHeartRateEvent)
+        case .lowHeartRateEvent:
+            return HKObjectType.categoryType(forIdentifier: .lowHeartRateEvent)
+        case .irregularHeartRhythmEvent:
+            return HKObjectType.categoryType(forIdentifier: .irregularHeartRhythmEvent)
+        case .lowCardioFitnessEvent:
+            return HKObjectType.categoryType(forIdentifier: .lowCardioFitnessEvent)
+        case .handwashingEvent:
+            return HKObjectType.categoryType(forIdentifier: .handwashingEvent)
+        case .toothbrushingEvent:
+            return HKObjectType.categoryType(forIdentifier: .toothbrushingEvent)
+        case .sleepApneaEvent:
+            if #available(iOS 18.0, *) {
+                return HKObjectType.categoryType(forIdentifier: .sleepApneaEvent)
+            }
+            return nil
+        case .hypertensionEvent:
+            // The identifier only exists in the iOS 26.2 SDK (Xcode 26.2, Swift 6.2.3), so older
+            // Xcode versions compile this type out instead of failing the build.
+            #if compiler(>=6.2.3)
+            if #available(iOS 26.2, *) {
+                return HKObjectType.categoryType(forIdentifier: .hypertensionEvent)
+            }
+            #endif
+            return nil
         case .dietaryEnergyConsumed:
             return HKObjectType.quantityType(forIdentifier: .dietaryEnergyConsumed)
         case .dietaryCarbohydrates:
