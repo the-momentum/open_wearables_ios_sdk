@@ -24,8 +24,9 @@ struct SyncState: Codable {
     /// before this field existed still decodes; the next attribution call fills it in.
     var sessionId: String?
     
+    /// A chunk with only deleted items sends no samples, so a type with saved progress counts too.
     var hasProgress: Bool {
-        return totalSentCount > 0 || !completedTypes.isEmpty
+        return totalSentCount > 0 || !completedTypes.isEmpty || !typeProgress.isEmpty
     }
     
     /// What the backend `/sync` and `/logs` endpoints already accept.

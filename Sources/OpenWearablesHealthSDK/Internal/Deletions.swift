@@ -16,7 +16,17 @@ extension OpenWearablesHealthSDK {
 
     /// Food and water stay out: their items keep their own ids on the server and are removed by id.
     internal static func replacesDaysOnDeletion(_ type: HKSampleType) -> Bool {
-        type is HKQuantityType && !type.identifier.hasPrefix("HKQuantityTypeIdentifierDietary")
+        type is HKQuantityType && !sendsDeletedIds(type)
+    }
+
+    /// Food and water items: a deleted one is sent by id in `data.deletions`, in the round that reported it.
+    internal static func sendsDeletedIds(_ type: HKSampleType) -> Bool {
+        type.identifier.hasPrefix("HKQuantityTypeIdentifierDietary")
+    }
+
+    internal static func deletionEntries(type: HKSampleType, ids: [UUID]) -> [[String: String]] {
+        guard sendsDeletedIds(type) else { return [] }
+        return ids.map { ["id": $0.uuidString, "type": type.identifier] }
     }
 
     internal func deletionStore() -> DeletionIndexStore {
