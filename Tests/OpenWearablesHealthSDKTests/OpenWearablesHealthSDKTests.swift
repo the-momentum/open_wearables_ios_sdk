@@ -173,6 +173,174 @@ final class OpenWearablesHealthSDKTests: XCTestCase {
         #endif
     }
 
+    func testSymptomTypesMapToHealthKit() {
+        let symptoms: [(rawValue: String, identifier: HKCategoryTypeIdentifier)] = [
+            ("abdominalCramps", .abdominalCramps),
+            ("acne", .acne),
+            ("appetiteChanges", .appetiteChanges),
+            ("bladderIncontinence", .bladderIncontinence),
+            ("bloating", .bloating),
+            ("breastPain", .breastPain),
+            ("chestTightnessOrPain", .chestTightnessOrPain),
+            ("chills", .chills),
+            ("constipation", .constipation),
+            ("coughing", .coughing),
+            ("diarrhea", .diarrhea),
+            ("dizziness", .dizziness),
+            ("drySkin", .drySkin),
+            ("fainting", .fainting),
+            ("fatigue", .fatigue),
+            ("fever", .fever),
+            ("generalizedBodyAche", .generalizedBodyAche),
+            ("hairLoss", .hairLoss),
+            ("headache", .headache),
+            ("heartburn", .heartburn),
+            ("hotFlashes", .hotFlashes),
+            ("lossOfSmell", .lossOfSmell),
+            ("lossOfTaste", .lossOfTaste),
+            ("lowerBackPain", .lowerBackPain),
+            ("memoryLapse", .memoryLapse),
+            ("moodChanges", .moodChanges),
+            ("nausea", .nausea),
+            ("nightSweats", .nightSweats),
+            ("pelvicPain", .pelvicPain),
+            ("rapidPoundingOrFlutteringHeartbeat", .rapidPoundingOrFlutteringHeartbeat),
+            ("runnyNose", .runnyNose),
+            ("shortnessOfBreath", .shortnessOfBreath),
+            ("sinusCongestion", .sinusCongestion),
+            ("skippedHeartbeat", .skippedHeartbeat),
+            ("sleepChanges", .sleepChanges),
+            ("soreThroat", .soreThroat),
+            ("vaginalDryness", .vaginalDryness),
+            ("vomiting", .vomiting),
+            ("wheezing", .wheezing),
+        ]
+        XCTAssertEqual(symptoms.count, 39)
+
+        for symptom in symptoms {
+            XCTAssertEqual(
+                HealthDataType(rawValue: symptom.rawValue)?.toHKSampleType()?.identifier,
+                symptom.identifier.rawValue,
+                symptom.rawValue
+            )
+        }
+    }
+
+    func testHealthEventTypesMapToHealthKit() {
+        let events: [(rawValue: String, identifier: HKCategoryTypeIdentifier)] = [
+            ("appleStandHour", .appleStandHour),
+            ("appleWalkingSteadinessEvent", .appleWalkingSteadinessEvent),
+            ("environmentalAudioExposureEvent", .environmentalAudioExposureEvent),
+            ("headphoneAudioExposureEvent", .headphoneAudioExposureEvent),
+            ("highHeartRateEvent", .highHeartRateEvent),
+            ("lowHeartRateEvent", .lowHeartRateEvent),
+            ("irregularHeartRhythmEvent", .irregularHeartRhythmEvent),
+            ("lowCardioFitnessEvent", .lowCardioFitnessEvent),
+            ("handwashingEvent", .handwashingEvent),
+            ("toothbrushingEvent", .toothbrushingEvent),
+        ]
+        XCTAssertEqual(events.count, 10)
+
+        for event in events {
+            XCTAssertEqual(
+                HealthDataType(rawValue: event.rawValue)?.toHKSampleType()?.identifier,
+                event.identifier.rawValue,
+                event.rawValue
+            )
+        }
+
+        // Apple renamed the constant in iOS 14 but kept its iOS 13 value, and that value is what is sent.
+        XCTAssertEqual(
+            HealthDataType.environmentalAudioExposureEvent.toHKSampleType()?.identifier,
+            "HKCategoryTypeIdentifierAudioExposureEvent"
+        )
+
+        XCTAssertEqual(HealthDataType.sleepApneaEvent.rawValue, "sleepApneaEvent")
+        if #available(iOS 18.0, *) {
+            XCTAssertEqual(
+                HealthDataType.sleepApneaEvent.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.sleepApneaEvent.rawValue
+            )
+        } else {
+            XCTAssertNil(HealthDataType.sleepApneaEvent.toHKSampleType())
+        }
+
+        XCTAssertEqual(HealthDataType.hypertensionEvent.rawValue, "hypertensionEvent")
+        #if compiler(>=6.2.3)
+        if #available(iOS 26.2, *) {
+            XCTAssertEqual(
+                HealthDataType.hypertensionEvent.toHKSampleType()?.identifier,
+                HKCategoryTypeIdentifier.hypertensionEvent.rawValue
+            )
+        } else {
+            XCTAssertNil(HealthDataType.hypertensionEvent.toHKSampleType())
+        }
+        #else
+        XCTAssertNil(HealthDataType.hypertensionEvent.toHKSampleType())
+        #endif
+    }
+
+    func testSymptomSamplesAreSentWithSeverityAndMetadata() {
+        let start = Date(timeIntervalSince1970: 1_779_163_200)
+        let type = HKCategoryType.categoryType(forIdentifier: .headache)!
+        let severe = HKCategorySample(
+            type: type,
+            value: HKCategoryValueSeverity.severe.rawValue,
+            start: start,
+            end: start.addingTimeInterval(3_600),
+            metadata: ["trigger": "screen time"]
+        )
+        // Logged by the user as absent, which is data and has to be sent.
+        let notPresent = HKCategorySample(
+            type: type,
+            value: HKCategoryValueSeverity.notPresent.rawValue,
+            start: start,
+            end: start
+        )
+
+        let payload = OpenWearablesHealthSDK.shared.buildCombinedPayload(samples: [severe, notPresent])
+        let records = (payload["data"] as? [String: Any])?["records"] as? [[String: Any]] ?? []
+        XCTAssertEqual(records.count, 2)
+
+        let severeRow = records.first { $0["id"] as? String == severe.uuid.uuidString }
+        XCTAssertEqual(severeRow?["type"] as? String, "HKCategoryTypeIdentifierHeadache")
+        XCTAssertEqual(severeRow?["value"] as? Int, 4)
+        XCTAssertTrue(severeRow?["unit"] is NSNull)
+        XCTAssertEqual(severeRow?["metadata"] as? [String: String], ["trigger": "screen time"])
+
+        let notPresentRow = records.first { $0["id"] as? String == notPresent.uuid.uuidString }
+        XCTAssertEqual(notPresentRow?["type"] as? String, "HKCategoryTypeIdentifierHeadache")
+        XCTAssertEqual(notPresentRow?["value"] as? Int, 1)
+        XCTAssertTrue(notPresentRow?["metadata"] is NSNull)
+    }
+
+    func testHealthEventSampleIsSentWithValueAndThreshold() {
+        let start = Date(timeIntervalSince1970: 1_779_163_200)
+        let vo2Unit = HKUnit.literUnit(with: .milli)
+            .unitDivided(by: .gramUnit(with: .kilo))
+            .unitDivided(by: .minute())
+        let threshold = HKQuantity(unit: vo2Unit, doubleValue: 28)
+        let event = HKCategorySample(
+            type: HKCategoryType.categoryType(forIdentifier: .lowCardioFitnessEvent)!,
+            value: HKCategoryValueLowCardioFitnessEvent.lowFitness.rawValue,
+            start: start,
+            end: start,
+            metadata: [HKMetadataKeyLowCardioFitnessEventThreshold: threshold]
+        )
+
+        let payload = OpenWearablesHealthSDK.shared.buildCombinedPayload(samples: [event])
+        let records = (payload["data"] as? [String: Any])?["records"] as? [[String: Any]] ?? []
+
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?["type"] as? String, "HKCategoryTypeIdentifierLowCardioFitnessEvent")
+        XCTAssertEqual(records.first?["value"] as? Int, 1)
+        XCTAssertTrue(records.first?["unit"] is NSNull)
+        XCTAssertEqual(
+            records.first?["metadata"] as? [String: String],
+            [HKMetadataKeyLowCardioFitnessEventThreshold: "\(threshold)"]
+        )
+    }
+
     func testDietaryTypesMapToHealthKitQuantityIdentifiers() {
         let dietary = HealthDataType.allCases.filter { $0.rawValue.hasPrefix("dietary") }
         XCTAssertEqual(dietary.count, 39)
